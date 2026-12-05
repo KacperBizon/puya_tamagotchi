@@ -5,7 +5,7 @@
 #include "gfx.h"
 
 enum Stage { NEW, EGG, LARVA, BUTTERFLY, LOST };
-enum { MAX_NEED = 8, TICK_MS = 30000 };
+enum { MAX_NEED = 8, TICK_MS = 7200000 };
 
 static struct {
     enum Stage stage;
@@ -42,11 +42,12 @@ static void grow(void)
     pet.age = 0;
 }
 
-int pet_tick(uint32_t now)
+int pet_tick(uint32_t now, int visible)
 {
     if (pet.stage == NEW || pet.stage == LOST) return 0;
     int changed = 0;
-    if (now - pet.light_at >= 2000u) {
+    if ((visible && now - pet.light_at >= 2000u) ||
+        (pet.asleep && now - pet.last_tick >= TICK_MS)) {
         uint16_t sample;
         pet.light_at = now;
         uint8_t known = board_light(&sample);
@@ -59,8 +60,9 @@ int pet_tick(uint32_t now)
         pet.message = 0;
         changed = 1;
     }
-    if (now - pet.last_tick < TICK_MS) return changed;
-    pet.last_tick += TICK_MS;
+    uint32_t interval = pet.stage == EGG ? 30000u : TICK_MS;
+    if (now - pet.last_tick < interval) return changed;
+    pet.last_tick += interval;
     if (pet.stage == EGG) {
         grow();
         return 1;
@@ -170,4 +172,41 @@ void pet_draw(unsigned phase)
         gfx_center(109, "UP FEED  RIGHT PLAY", 1);
         gfx_center(119, pet.asleep ? "DOWN WAKE  LEFT MENU" : "DOWN NAP  LEFT MENU", 1);
     }
+}
+
+#include "save.h"
+void pet_store(uint32_t now)
+{
+    save.pet[0] = pet.stage;
+    save.pet[1] = pet.food;
+    save.pet[2] = pet.joy;
+    save.pet[3] = pet.energy;
+    save.pet[4] = pet.asleep;
+    save.pet[5] = pet.care;
+    save.pet[6] = pet.age;
+    save.pet[7] = pet.neglected;
+    save.pet_elapsed = now - pet.last_tick;
+}
+void pet_restore(uint32_t now)
+{
+    if (save.pet[0] < EGG || save.pet[0] > LOST) return;
+    pet.stage = save.pet[0];
+    pet.food = save.pet[1];
+    pet.joy = save.pet[2];
+    pet.energy = save.pet[3];
+    pet.asleep = save.pet[4];
+    pet.care = save.pet[5];
+    pet.age = save.pet[6];
+    pet.neglected = save.pet[7];
+    pet.last_tick = now - save.pet_elapsed;
+}
+
+unsigned pet_stage(void) { return pet.stage; }
+
+uint32_t pet_next_update(uint32_t now)
+{
+    if (pet.stage == LOST) return UINT32_MAX;
+    uint32_t interval = pet.stage == EGG ? 30000u : TICK_MS;
+    uint32_t elapsed = now - pet.last_tick;
+    return elapsed >= interval ? 0 : interval - elapsed;
 }

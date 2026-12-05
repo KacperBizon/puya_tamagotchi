@@ -138,13 +138,17 @@ def verify(board):
     expect_text(press(LEFT | RIGHT | HOME), None, 4, "SELECT APP", 2)
     captures.extend((tetris, result))
     press(DOWN)
+    press(DOWN)
+    for _ in range(6):
+        step(7200000)
+    press(UP)  # Wake the display. The first key is consumed.
     adult = press(RIGHT)
     expect_text(adult, 3, 3, "BUTTERFLY")
     adult = animation(adult, 64, 16, (57, 43, 25), 43)
     expect_text(step(2000, light=400), 95, 3, "NIGHT")
     captures.insert(4, adult)
     for _ in range(15):
-        empty = step(30000)
+        empty = step(7200000, held=DOWN)
     expect_text(empty, None, 18, "EMPTY NEST", 2)
     expect_text(press(UP), 3, 3, "EGG")
     press(LEFT)

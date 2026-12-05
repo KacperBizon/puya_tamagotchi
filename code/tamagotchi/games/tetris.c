@@ -1,4 +1,5 @@
 #include "games.h"
+#include "save.h"
 #include "art.h"
 #include "board.h"
 #include "feedback.h"
@@ -190,6 +191,8 @@ void tetris_draw(void)
 {
     if (well.finished) {
         art_result("GAME OVER", "SCORE", well.score);
+        gfx_text(25,65,"BEST",1);
+        gfx_number(65,65,save.best[1]);
         return;
     }
     const int x = 8, y = 12;
@@ -210,4 +213,45 @@ void tetris_draw(void)
     gfx_text(69, 101, "UP ROTATE", 1);
     gfx_text(69, 111, "DOWN DROP", 1);
     gfx_center(119, "LEFT+RIGHT MENU", 1);
+}
+
+/* Version 1 stores row masks, score, elapsed fall/lock times and the piece bag. */
+void tetris_store(uint32_t now)
+{
+    uint8_t *s = save.tetris;
+    copy_bytes(s, well.rows, 40);
+    uint32_t values[] = {well.score, well.lines, now-well.fell_at, now-well.landed_at};
+    copy_bytes(s+40, values, sizeof values);
+    s[56] = well.x;
+    s[57] = well.y;
+    s[58] = well.piece;
+    s[59] = well.next;
+    s[60] = well.rotation;
+    s[61] = well.remaining;
+    s[62] = well.landed;
+    copy_bytes(s+63, well.bag, TYPES);
+    save.resumable[APP_TETRIS] = !well.finished;
+    if (well.finished && well.score > save.best[1]) save.best[1] = well.score;
+}
+
+void tetris_restore(uint32_t now)
+{
+    const uint8_t *s = save.tetris;
+    uint32_t values[4];
+    copy_bytes(well.rows, s, 40);
+    copy_bytes(values, s+40, sizeof values);
+    well.score = values[0];
+    well.lines = values[1];
+    well.fell_at = now-values[2];
+    well.landed_at = now-values[3];
+    well.x = (int8_t)s[56];
+    well.y = (int8_t)s[57];
+    well.piece = s[58];
+    well.next = s[59];
+    well.rotation = s[60];
+    well.remaining = s[61];
+    well.landed = s[62];
+    copy_bytes(well.bag, s+63, TYPES);
+    well.sideways = well.repeating = well.finished = 0;
+    well.sideways_at = now;
 }

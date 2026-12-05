@@ -1,7 +1,7 @@
 #ifndef ART_H
 #define ART_H
 
-enum { APP_PET, APP_SNAKE, APP_TETRIS, APP_COUNT };
+enum { APP_PET, APP_SNAKE, APP_TETRIS, APP_SHADOW, APP_COUNT };
 
 void art_butterfly(int center_x, int y, unsigned phase, int small);
 void art_egg(int center_x, int y, unsigned phase);

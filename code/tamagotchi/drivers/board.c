@@ -81,10 +81,10 @@ static void gpio_init(void)
     RCC_IOPENR |= (1u << 0) | (1u << 1);          /* GPIOA, GPIOB clocks */
     (void)RCC_IOPENR;
 
-    /* Preload output levels before the pins become outputs: LEDs off, LDR powered. */
+    /* Preload output levels before the pins become outputs: LEDs off, LDR off. */
     led_red(0);
     led_white(0);
-    ldr_power(1);
+    ldr_power(0);
     gpio_mode(GPIOA_BASE, PIN_RED, MODE_OUT);
     gpio_mode(GPIOA_BASE, PIN_WHITE, MODE_OUT);
     gpio_mode(GPIOA_BASE, PIN_LDR_DRV, MODE_OUT);
@@ -128,9 +128,9 @@ static int adc_init(void)
     delay_ms(1);
 
     ADC_CHSELR = 1u;                        /* channel 0 = PB1 */
-    ADC_CR = 1u;                            /* ADEN */
-    delay_ms(1);
+
     ADC_SMPR = 7u;                          /* 239.5 cycles: LDR divider is high impedance */
+    RCC_APBENR2 &= ~(1u << 20);
     return 1;
 }
 
@@ -204,7 +204,20 @@ uint8_t board_buttons(uint8_t *held)
 
 int board_light(uint16_t *sample)
 {
-    return adc_ready && adc_read_avg(sample);
+    if (!adc_ready) return 0;
+    RCC_APBENR2 |= 1u << 20;
+    ADC_CR = 1;
+    ldr_power(1);
+    delay_ms(2);
+    int ok = adc_read_avg(sample);
+    ldr_power(0);
+    ADC_CR |= 2u;
+    uint32_t start = millis();
+    while (ADC_CR & 1u) {
+        if (millis()-start > 5) { adc_ready = 0; break; }
+    }
+    RCC_APBENR2 &= ~(1u << 20);
+    return ok && adc_ready;
 }
 
 void board_leds(int red, int white)

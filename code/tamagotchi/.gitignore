@@ -16,3 +16,6 @@
 .idea/
 *.swp
 *~
+
+/tests/save_recovery
+/tests/shadow

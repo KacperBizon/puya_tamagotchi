@@ -8,10 +8,11 @@ Handheld firmware for the PY32F002BF15U6 and 128×128 SH1107 OLED. Press any swi
 | --- | --- |
 | Launcher | Up/Down select a game. Right opens it. Left returns to the title. |
 | Tamagotchi | Up hatches the egg or feeds the pet. Right plays. Down puts it to sleep or wakes it. Left returns to the launcher. |
+| Shadow Catch | Press Right to sample uncovered and covered light levels. After the cue, cover the sensor to score. In low contrast, use Up. |
 | Snake | Steer with all four switches. Eat fruit to grow. Hitting a wall or your body ends the round. |
 | Tetris | Left/Right move, Up rotates, Down soft-drops. Hold a direction to repeat movement. Clear rows to score and speed up. |
 
-The pet’s needs change every 30 seconds, including during arcade games. Feed and play with the caterpillar to raise a butterfly. Cover the photoresistor for faster recovery during sleep. Pet progress lasts until reset or power-off. The buzzer and white LED give action feedback, and the red LED signals an arcade loss.
+The egg hatches after 30 seconds. Once hatched, the pet’s needs change every two powered hours, including during arcade games and screen-off Stop mode. Feed and play with the caterpillar to raise a butterfly. Cover the photoresistor for faster recovery during sleep. Flash checkpoints retain the pet, best scores, and one round per game. After a power cut, select the game and press Right to resume or Down to start over. Arcade progress can roll back to the last checkpoint. The pet pauses while power is absent. The buzzer and white LED give action feedback, and the red LED signals an arcade loss.
 
 ## Build and flash
 
@@ -22,7 +23,7 @@ make
 make flash
 ```
 
-The verified build uses 10,184 of 24,576 bytes of flash and 536 of 3,072 bytes of RAM for static data. The renderer streams one 128-byte page at a time. Board drivers live in `drivers/` and game logic in `games/`.
+The linker reserves the final 2 KiB of flash for four rotating save slots. Use sector erase when updating firmware. A chip erase clears all saves. The renderer streams one 128-byte page at a time. Board drivers live in `drivers/` and game logic in `games/`.
 
 ## Verify and preview
 

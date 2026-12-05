@@ -1,4 +1,5 @@
 #include "games.h"
+#include "save.h"
 #include "art.h"
 #include "board.h"
 #include "feedback.h"
@@ -95,6 +96,8 @@ void snake_draw(void)
 {
     if (snake.finished) {
         art_result(snake.length == CELLS ? "YOU WIN" : "GAME OVER", "FRUIT", snake.length - 3);
+        gfx_text(25, 65, "BEST", 1);
+        gfx_number(65, 65, save.best[0]);
         return;
     }
     gfx_text(7, 4, "SNAKE", 1);
@@ -117,4 +120,50 @@ void snake_draw(void)
     gfx_fill(x + 3, y, 2, 1);
     gfx_fill(x + 2, y + 1, 1, 1);
     gfx_center(119, "LEFT+RIGHT MENU", 1);
+}
+
+
+
+/* Each body cell is adjacent to its predecessor. Encode the step in two bits. */
+void snake_store(uint32_t now)
+{
+    uint8_t *s = save.snake;
+    s[0] = snake.length;
+    s[1] = snake.body[0];
+    s[2] = snake.food;
+    s[3] = snake.direction;
+    s[4] = snake.queued;
+    s[5] = snake.turns[0];
+    s[6] = snake.turns[1];
+    uint32_t elapsed = now - snake.moved;
+    copy_bytes(s+7, &elapsed, 4);
+    for (unsigned i = 1; i < snake.length; ++i) {
+        int step = snake.body[i] - snake.body[i-1];
+        unsigned code = step == -COLS ? NORTH : step == 1 ? EAST : step == COLS ? SOUTH : WEST;
+        unsigned index = 11 + (i-1)/4, shift = 2*((i-1)%4);
+        s[index] = (s[index] & ~(3u << shift)) | (code << shift);
+    }
+    save.resumable[APP_SNAKE] = !snake.finished;
+    if (snake.finished && snake.length-3u > save.best[0]) save.best[0] = snake.length-3u;
+}
+
+void snake_restore(uint32_t now)
+{
+    static const int8_t delta[] = {-COLS, 1, COLS, -1};
+    const uint8_t *s = save.snake;
+    snake.length = s[0];
+    snake.body[0] = s[1];
+    snake.food = s[2];
+    snake.direction = s[3];
+    snake.queued = s[4];
+    snake.turns[0] = s[5];
+    snake.turns[1] = s[6];
+    uint32_t elapsed;
+    copy_bytes(&elapsed, s+7, 4);
+    snake.moved = now - elapsed;
+    snake.finished = 0;
+    for (unsigned i = 1; i < snake.length; ++i) {
+        unsigned code = s[11 + (i-1)/4] >> (2*((i-1)%4));
+        snake.body[i] = snake.body[i-1] + delta[code & 3];
+    }
 }

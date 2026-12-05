@@ -72,3 +72,9 @@ int oled_init(void)
     delay_ms(100);
     return send_cmds(&on, 1);
 }
+
+int oled_power(unsigned level)
+{
+    uint8_t cmds[] = {0x81, level == 1 ? 0x10 : 0x4f, level ? 0xaf : 0xae};
+    return send_cmds(cmds, sizeof cmds);
+}

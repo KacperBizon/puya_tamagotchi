@@ -30,6 +30,13 @@ static void snake_last_cell(void)
     snake.direction = WEST;
     place_food();
     assert(snake.food == 0);
+    snake_store(9);
+    uint8_t expected[CELLS];
+    copy_bytes(expected, snake.body, snake.length);
+    snake_start(0);
+    snake_restore(9);
+    assert(snake.length == CELLS-1);
+    for (unsigned j = 0; j < snake.length; ++j) assert(snake.body[j] == expected[j]);
     render(snake_draw);
     assert(snake_update(0, 10) == GAME_REDRAW);
     assert(snake.finished && snake.length == CELLS && last_cue == CUE_GROW);
@@ -47,6 +54,10 @@ static void four_lines(uint32_t lines, uint32_t score)
     well.rotation = 1;
     well.x = -2;
     well.y = HEIGHT - 4;
+    tetris_store(10);
+    tetris_start(0);
+    tetris_restore(10);
+    assert(well.x == -2 && well.y == HEIGHT-4 && well.lines == lines && well.score == score);
     assert(fits(well.x, well.y, well.rotation));
     render(tetris_draw);
     tetris_update(0, 0, 1);

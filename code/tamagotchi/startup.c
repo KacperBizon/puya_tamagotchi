@@ -3,6 +3,8 @@
 extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
 extern int main(void);
 
+void EXTI4_15_Handler(void);
+void LPTIM1_Handler(void);
 void Reset_Handler(void);
 void Default_Handler(void);
 
@@ -23,6 +25,8 @@ void (* const vector_table[])(void) = {
     0, 0,                       /* 0x30-0x34 reserved */
     PendSV_Handler,             /* 0x38 */
     SysTick_Handler,            /* 0x3C */
+    [16+7] = EXTI4_15_Handler,
+    [16+17] = LPTIM1_Handler,
 };
 
 void Reset_Handler(void)

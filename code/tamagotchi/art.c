@@ -81,20 +81,21 @@ void art_title(unsigned phase)
 
 void art_menu(unsigned app, unsigned phase)
 {
-    static const char *const names[] = {"TAMAGOTCHI", "SNAKE", "TETRIS"};
+    static const char *const names[] = {"TAMAGOTCHI", "SNAKE", "TETRIS", "SHADOW CATCH"};
     static const uint8_t leaf[] = {0x30,0x58,0x24,0x14,0x0c,0x04,0x02};
     static const uint8_t snake[] = {0x60,0x40,0x7c,0x04,0x04,0x0e,0x06};
     static const uint8_t blocks[] = {0x0c,0x0c,0x00,0x6c,0x6c,0x00,0x0c,0x0c};
-    static const uint8_t *const icons[] = {leaf, snake, blocks};
+    static const uint8_t *const icons[] = {leaf, snake, blocks, leaf};
     gfx_center(4, "SELECT APP", 2);
-    for (unsigned i = 0; i < APP_COUNT; ++i) {
+    for (unsigned i = 0; i < 3; ++i) {
         int y = 24 + 29 * (int)i;
-        if (i == app) {
+        unsigned item = i + (app == APP_SHADOW);
+        if (item == app) {
             gfx_box(1, y, 126, 27);
             art_butterfly(18, y + 2, phase, 1);
         }
-        gfx_bitmap(38, y + 9, i == APP_TETRIS ? 8 : 7, 8, icons[i]);
-        gfx_text(53, y + 10, names[i], 1);
+        gfx_bitmap(38, y + 9, item == APP_TETRIS ? 8 : 7, 8, icons[item]);
+        gfx_text(53, y + 10, names[item], 1);
     }
     gfx_center(117, "UP/DOWN  RIGHT OPEN", 1);
 }

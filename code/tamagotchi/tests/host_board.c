@@ -80,3 +80,5 @@ void wait_for_interrupt(void)
     if (fwrite(display, sizeof display, 1, stdout) != 1 || fflush(stdout)) exit(1);
     read_step();
 }
+
+int timebase_stop(uint32_t duration_ms) { (void)duration_ms; wait_for_interrupt(); return 0; }
