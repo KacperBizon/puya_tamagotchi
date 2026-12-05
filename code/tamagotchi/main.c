@@ -100,6 +100,6 @@ int main(void)
             if (!online) retried = millis();
             dirty = 0;
         }
-        __asm volatile ("wfi");
+        wait_for_interrupt();
     }
 }

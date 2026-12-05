@@ -27,6 +27,8 @@ void timebase_init(void)
 
 uint32_t millis(void) { return g_ms; }
 
+void wait_for_interrupt(void) { __asm volatile ("wfi"); }
+
 void delay_ms(uint32_t ms)
 {
     uint32_t t = g_ms;

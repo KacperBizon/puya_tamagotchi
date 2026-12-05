@@ -96,8 +96,12 @@ static void lock_piece(uint32_t now)
     unsigned cleared = clear_rows();
     if (cleared) {
         static const uint16_t points[] = {0, 100, 300, 500, 800};
-        well.score += points[cleared] * (well.lines / 10u + 1);
-        well.lines += cleared;
+        uint32_t level = well.lines / 10u + 1;
+        if (level > (UINT32_MAX - well.score) / points[cleared])
+            well.score = UINT32_MAX;
+        else
+            well.score += points[cleared] * level;
+        well.lines = cleared > UINT32_MAX - well.lines ? UINT32_MAX : well.lines + cleared;
         feedback(cleared == 4 ? CUE_GROW : CUE_GOOD, now);
     }
     spawn(now);
@@ -156,7 +160,7 @@ GameUpdate tetris_update(uint8_t pressed, uint8_t held, uint32_t now)
     int air = fits(well.x, well.y + 1, well.rotation);
     if (air && ((pressed & KEY_DOWN) || now - well.fell_at >= interval)) {
         ++well.y;
-        if (soft) ++well.score;
+        if (soft && well.score < UINT32_MAX) ++well.score;
         well.fell_at = now;
         well.landed = 0;
         changed = 1;

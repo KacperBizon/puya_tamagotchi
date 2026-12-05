@@ -1,6 +1,19 @@
 #include "gfx.h"
 #include "drivers/oled.h"
 
+/* Screen checks catch clipped layouts before the page renderer trims them. */
+#ifdef GFX_CHECK_BOUNDS
+#include <assert.h>
+#include <string.h>
+static void check_bounds(int x, int y, int w, int h)
+{
+    assert(w >= 0 && h >= 0 && x >= 0 && y >= 0);
+    assert(x + w <= OLED_WIDTH && y + h <= 8 * OLED_PAGES);
+}
+#else
+#define check_bounds(x, y, w, h) ((void)0)
+#endif
+
 /* 5x7 font, ASCII 0x20..0x5A, one byte per column, bit0 = top row. */
 static const uint8_t font5x7[59 * 5] = {
     0x00,0x00,0x00,0x00,0x00, 0x00,0x00,0x5F,0x00,0x00, 0x00,0x07,0x00,0x07,0x00, 0x14,0x7F,0x14,0x7F,0x14,
@@ -46,6 +59,7 @@ const uint8_t *gfx_data(void)
 
 void gfx_fill(int x, int y, int w, int h)
 {
+    check_bounds(x, y, w, h);
     int x1 = x + w, bottom = y + h - page_y;
     int top = y - page_y;
     if (x < 0) x = 0;
@@ -68,6 +82,7 @@ void gfx_box(int x, int y, int w, int h)
 /* Page-major bitmap, least significant bit at the top, unused end bits zero. */
 void gfx_bitmap(int x, int y, int w, int h, const uint8_t *bits)
 {
+    check_bounds(x, y, w, h);
     int dy = page_y - y;
     if (dy >= h || dy <= -8) return;
     int first = x < 0 ? -x : 0;
@@ -87,6 +102,7 @@ void gfx_bitmap(int x, int y, int w, int h, const uint8_t *bits)
 
 void gfx_text(int x, int y, const char *s, unsigned scale)
 {
+    check_bounds(x, y, *s ? (6 * strlen(s) - 1) * scale : 0, 7 * scale);
     if (page_y >= y + (int)(7 * scale) || page_y + 8 <= y) return;
     for (; *s; ++s, x += 6 * scale) {
         const uint8_t *g = glyph(*s);

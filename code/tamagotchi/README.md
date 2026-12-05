@@ -22,4 +22,10 @@ make
 make flash
 ```
 
-The build uses 10,156 of 24,576 bytes of flash and 536 of 3,072 bytes of RAM for static data. The renderer streams 128-byte pages. Board drivers live in `drivers/` and game logic in `games/`. After editing `assets/butterfly.png`, regenerate the animation frames with `make sprites` (Python and Pillow), then rebuild.
+The verified build uses 10,184 of 24,576 bytes of flash and 536 of 3,072 bytes of RAM for static data. The renderer streams one 128-byte page at a time. Board drivers live in `drivers/` and game logic in `games/`.
+
+## Verify and preview
+
+Run `make check` to build the firmware and exercise the launcher, all three games, display bounds and peripheral error handling. The host checks need a native C compiler, Python 3 and Pillow. They capture the pages the firmware sends to the SH1107 over a simulated I²C bus.
+
+Run `make preview` to create `preview.png` from nine captured 128×128 screens. After editing the alpha mask in `assets/butterfly.png`, run `make sprites` to repack the wing animation, then run `make check`. The checks compare both sprite sizes and all three wing spans against the PNG.

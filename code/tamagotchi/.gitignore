@@ -6,6 +6,10 @@
 *.map
 *.lst
 *.d
+/tests/host_board
+/tests/game_limits
+/tests/peripherals
+/preview.png
 
 # Editor / OS
 .vscode/

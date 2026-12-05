@@ -44,15 +44,20 @@ void i2c_init(void)
     I2C_CR1 = CR1_PE;
 }
 
-/* Release the bus after an error. */
+static int finish_stop(void)
+{
+    I2C_CR1 |= CR1_STOP;
+    uint32_t t = millis();
+    while ((I2C_CR1 & CR1_STOP) && ((millis() - t) <= TIMEOUT_MS)) { }
+    if (!(I2C_CR1 & CR1_STOP)) return 1;
+    i2c_init();                             /* bus stuck: reset the peripheral */
+    return 0;
+}
+
 static void i2c_abort(void)
 {
-    uint32_t t;
     I2C_SR1 &= ~SR1_AF;
-    I2C_CR1 |= CR1_STOP;
-    t = millis();
-    while ((I2C_CR1 & CR1_STOP) && ((millis() - t) <= TIMEOUT_MS)) { }
-    if (I2C_CR1 & CR1_STOP) i2c_init();     /* bus stuck: reset the peripheral */
+    finish_stop();
 }
 
 static int wait_sr1(uint32_t mask)
@@ -60,8 +65,8 @@ static int wait_sr1(uint32_t mask)
     uint32_t t = millis();
     for (;;) {
         uint32_t s = I2C_SR1;
-        if (s & mask) return 1;
         if (s & SR1_AF) return 0;                    /* NACK */
+        if (s & mask) return 1;
         if ((millis() - t) > TIMEOUT_MS) return 0;   /* timeout */
     }
 }
@@ -93,12 +98,8 @@ int i2c_put(uint8_t byte)
 
 int i2c_stop(void)
 {
-    uint32_t t;
     if (!wait_sr1(SR1_BTF)) { i2c_abort(); return 0; }
-    I2C_CR1 |= CR1_STOP;
-    t = millis();
-    while ((I2C_CR1 & CR1_STOP) && ((millis() - t) <= TIMEOUT_MS)) { }
-    return 1;
+    return finish_stop();
 }
 
 int i2c_write(uint8_t addr7, const uint8_t *data, unsigned len)
