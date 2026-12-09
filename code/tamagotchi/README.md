@@ -1,6 +1,6 @@
-# Butterfly Tamagotchi
+# PY32F002B Butterfly Tamagotchi
 
-Handheld firmware for the PY32F002BF15U6 and 128×128 SH1107 OLED. Press any switch at the title screen. The animated butterfly marks the selected game.
+Bare-metal firmware for the custom PY32F002BF15U6 board with a 128×128 SH1107 OLED. Press any switch at the title screen. The animated butterfly marks the selected game.
 
 **SW1 = Up · SW2 = Right · SW3 = Down · SW4 = Left.** Press Left and Right together to return to the launcher from any game.
 
@@ -12,16 +12,16 @@ Handheld firmware for the PY32F002BF15U6 and 128×128 SH1107 OLED. Press any swi
 | Snake | Steer with all four switches. Eat fruit to grow. Hitting a wall or your body ends the round. |
 | Tetris | Left/Right move, Up rotates, Down soft-drops. Hold a direction to repeat movement. Clear rows to score and speed up. |
 
-The egg hatches after 30 seconds. Once hatched, the pet’s needs change every two powered hours, including during arcade games and screen-off Stop mode. Feed and play with the caterpillar to raise a butterfly. Cover the photoresistor for faster recovery during sleep. Flash checkpoints retain the pet, best scores, and one round per game. After a power cut, select the game and press Right to resume or Down to start over. Arcade progress can roll back to the last checkpoint. The pet pauses while power is absent. The buzzer and white LED give action feedback, and the red LED signals an arcade loss.
+The egg hatches after 30 seconds. The pet’s needs then change every two powered hours, including during arcade games and while the screen is off. Feed and play with the caterpillar to raise a butterfly. Cover the photoresistor while the pet sleeps for faster recovery. The buzzer and white LED give action feedback, and the red LED signals an arcade loss.
 
-## Build and flash
+**Device sleep.** After 15 seconds without input, the screen dims. After 60 seconds, it turns off and the firmware requests Stop mode. Active arcade rounds keep the device awake. The first button press wakes the screen without triggering an action.
 
-Run these commands in this folder with GNU Make, the Arm GNU toolchain, and pyOCD with an ST-Link probe.
+**Saves.** After power loss, the pet, its elapsed time, best scores, and arcade rounds return to the last successful checkpoint. Pet time pauses while power is off. Select an arcade game with a saved round and press Right to resume or Down to start over.
 
-```sh
-make
-make flash
-```
+**Build and flash** with GNU Make, `arm-none-eabi-gcc`, pyOCD, and an ST-Link probe.
+
+    make
+    make flash
 
 The linker reserves the final 2 KiB of flash for four rotating save slots. Use sector erase when updating firmware. A chip erase clears all saves. The renderer streams one 128-byte page at a time. Board drivers live in `drivers/` and game logic in `games/`.
 
