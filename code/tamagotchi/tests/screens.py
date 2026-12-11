@@ -2,12 +2,16 @@
 import argparse
 from pathlib import Path
 import re
+import struct
 import subprocess
 
 from PIL import Image, ImageChops
 
 UP, RIGHT, DOWN, LEFT, HOME = 1, 2, 4, 8, 16
 WIDTH = HEIGHT = 128
+NO_FAULT, BUS_FAULT = 16, 17  # Page numbers 0-15 fail writes of that page only.
+FULL, DIM = 0x4F, 0x10  # Panel contrast
+WAKE_SETTLE_MS = 50
 font_source = Path("gfx.c").read_text().split("font5x7[59 * 5] = {")[1].split("};")[0]
 font = bytes(int(x, 16) for x in re.findall(r"0x([\da-fA-F]{2})", font_source))
 with Image.open("assets/butterfly.png") as source:
@@ -47,22 +51,33 @@ def wing_width(screen, center, top, widths, height):
 def verify(board):
     now = 0xfffffe00  # Title animation crosses the 32-bit millisecond rollover.
     captures = []
+    slept = contrast = None  # Stop mode deadline (None after a WFI sleep) and contrast after the last step
 
-    def step(delay=0, keys=0, held=None, light=3000, fail=16):
-        nonlocal now
+    def step(delay=0, keys=0, held=None, light=3000, fail=NO_FAULT, wake=0):
+        # wake=1 ends Stop mode on a switch edge before the press is debounced;
+        # wake=-1 makes the next attempt to start Stop mode fail.
+        nonlocal now, slept, contrast
         now = (now + delay) & 0xffffffff
         down = keys & 15 if held is None else held
-        board.stdin.write(f"{now} {keys} {down} {light} {fail}\n".encode())
+        board.stdin.write(f"{now} {keys} {down} {light} {fail} {wake}\n".encode())
         board.stdin.flush()
-        data = board.stdout.read(WIDTH * HEIGHT // 8)
-        assert len(data) == 2048, "Missing OLED frame"
-        columns = b"".join(data[x::WIDTH] for x in range(WIDTH))
+        data = board.stdout.read(WIDTH * HEIGHT // 8 + 8)
+        assert len(data) == 2056, "Missing OLED frame"
+        stop_ms, contrast = struct.unpack("=II", data[2048:])
+        slept = None if stop_ms == 0xffffffff else stop_ms
+        columns = b"".join(data[x:2048:WIDTH] for x in range(WIDTH))
         return Image.frombytes("1", (HEIGHT, WIDTH), columns, "raw", "1;R").transpose(
             Image.Transpose.TRANSPOSE)
 
-    def press(key):
-        screen = step(24, key)
-        step(24)
+    def press(key, **kw):
+        screen = step(24, key, **kw)
+        step(24, **kw)
+        return screen
+
+    def wake(key, **kw):
+        # The switch that ends Stop mode only turns the display on.
+        screen = press(key, **kw)
+        step(WAKE_SETTLE_MS, **kw)
         return screen
 
     def animation(screen, center, top, widths, height):
@@ -141,7 +156,7 @@ def verify(board):
     press(DOWN)
     for _ in range(6):
         step(7200000)
-    press(UP)  # Wake the display. The first key is consumed.
+    wake(UP)
     adult = press(RIGHT)
     expect_text(adult, 3, 3, "BUTTERFLY")
     adult = animation(adult, 64, 16, (57, 43, 25), 43)
@@ -160,6 +175,44 @@ def verify(board):
     recovered = step(1)
     expect_text(recovered, None, 9, "TAMAGOTCHI", 2)
     expect_text(recovered, None, 108, "PRESS ANY SWITCH")
+    # A Shadow Catch prompt waits for the player, so it must not hold the display on.
+    press(RIGHT)
+    press(UP)
+    expect_text(press(RIGHT), None, 47, "UNCOVER SENSOR")
+    assert step(60000).getbbox() is None, "Shadow Catch kept the display on"
+    # The switch that wakes the display is ignored, or RIGHT would sample the sensor.
+    expect_text(wake(RIGHT), None, 47, "UNCOVER SENSOR")
+    assert step(60000).getbbox() is None
+    # Stop mode ends on the switch edge, before the press is debounced. That press is ignored too.
+    expect_text(step(1000, wake=1), None, 47, "UNCOVER SENSOR")
+    expect_text(press(RIGHT), None, 47, "UNCOVER SENSOR")
+    # A panel that fails while dimmed comes back dimmed.
+    step(15000, fail=3)
+    assert contrast == DIM
+    expect_text(step(1000), None, 47, "UNCOVER SENSOR")
+    assert contrast == DIM, "Panel recovery restored full contrast"
+    # If the panel misses the command to switch off, Stop mode only lasts until the next attempt.
+    assert step(45000, fail=BUS_FAULT).getbbox() and slept == 1000
+    assert step(slept).getbbox() is None and slept > 1000, "The panel stayed lit"
+    # When Stop mode cannot start, the loop sleeps with WFI and tries Stop mode again a second later.
+    step(1000, wake=-1)
+    assert slept is None
+    step(999)
+    assert slept is None
+    step(1)
+    assert slept is not None
+    # A switch pressed during WFI sleep also only turns the display on.
+    step(1000, wake=-1)
+    expect_text(wake(RIGHT), None, 47, "UNCOVER SENSOR")
+    # In light mode, RELEASE waits until the covered sensor is uncovered.
+    press(RIGHT)
+    expect_text(press(RIGHT, light=400), None, 47, "RELEASE")
+    assert step(60000, light=400).getbbox() is None
+    # The room gets bright while the display is off. The round must still wait for the player.
+    for _ in range(3):
+        assert step(1000).getbbox() is None, "Shadow Catch started a round with the display off"
+    expect_text(wake(UP), None, 47, "RELEASE")
+    expect_text(step(), None, 47, "WAIT")
     return captures
 
 
@@ -179,4 +232,4 @@ if __name__ == "__main__":
         for i, screen in enumerate(screens):
             sheet.paste(screen, (4 + 132 * (i % 3), 4 + 132 * (i // 3)))
         sheet.resize((sheet.width * 2, sheet.height * 2), Image.Resampling.NEAREST).save(args.preview)
-    print("Passed launcher, game controls, pet lifecycle, OLED recovery and butterfly frame checks.")
+    print("Passed launcher, game controls, pet lifecycle, sleep and wake, OLED recovery and butterfly frame checks.")

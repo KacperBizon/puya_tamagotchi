@@ -78,6 +78,8 @@ void tetris_start(uint32_t now)
     spawn(now);
 }
 
+int tetris_running(void) { return !well.finished; }
+
 static unsigned clear_rows(void)
 {
     int dst = HEIGHT;
@@ -234,11 +236,16 @@ void tetris_store(uint32_t now)
     if (well.finished && well.score > save.best[1]) save.best[1] = well.score;
 }
 
-void tetris_restore(uint32_t now)
+int tetris_restore(uint32_t now)
 {
     const uint8_t *s = save.tetris;
     uint32_t values[4];
+    if (s[58] >= TYPES || s[59] >= TYPES || s[60] > 3 || s[61] > TYPES || s[62] > 1) return 0;
+    for (unsigned i = 0; i < s[61]; ++i)
+        if (s[63 + i] >= TYPES) return 0;
     copy_bytes(well.rows, s, 40);
+    for (unsigned row = 0; row < HEIGHT; ++row)
+        if (well.rows[row] > FULL_ROW) return 0;
     copy_bytes(values, s+40, sizeof values);
     well.score = values[0];
     well.lines = values[1];
@@ -254,4 +261,5 @@ void tetris_restore(uint32_t now)
     copy_bytes(well.bag, s+63, TYPES);
     well.sideways = well.repeating = well.finished = 0;
     well.sideways_at = now;
+    return fits(well.x, well.y, well.rotation);   /* also keeps lock_piece() inside the well */
 }

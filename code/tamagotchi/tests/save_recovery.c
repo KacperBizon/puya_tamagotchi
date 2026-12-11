@@ -1,3 +1,4 @@
+#undef NDEBUG   /* the checks call the code under test inside assert() */
 #include <assert.h>
 #include <string.h>
 #include "../save.c"
@@ -27,5 +28,25 @@ int main(void)
     }
     assert(!memcmp(&save, &fresh, sizeof save));
     slots[0].page[1][10] ^= 1;
+    assert(save_load() && !memcmp(&save, &old, sizeof save));
+
+    /* A slot that fails to write is skipped from then on, while another slot is left. */
+    save = fresh;
+    unsigned worn = (latest + 1) % SLOTS;
+    broken_slots = 1u << worn;
+    assert(!save_commit());
+    for (unsigned i = 0; i < 3 * SLOTS; ++i) assert(save_commit() && latest != worn);
+    broken_slots = 0;
+    assert(save_load() && !memcmp(&save, &fresh, sizeof save));
+
+    /* Even with every other slot failing, retries never overwrite the newest save. */
+    unsigned newest = latest;
+    broken_slots = ((1u << SLOTS) - 1) & ~(1u << newest);
+    save = old;
+    for (unsigned i = 0; i < 2 * SLOTS; ++i) assert(!save_commit());
+    broken_slots = 0;
+    assert(save_load() && latest == newest && !memcmp(&save, &fresh, sizeof save));
+    save = old;
+    assert(save_commit());
     assert(save_load() && !memcmp(&save, &old, sizeof save));
 }

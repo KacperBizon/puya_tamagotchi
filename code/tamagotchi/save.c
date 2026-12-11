@@ -7,9 +7,11 @@ typedef struct { uint32_t page[PAGES][WORDS]; } Slot;
 static const volatile Slot *const slots = (const volatile Slot *)0x08005800;
 #else
 static Slot slots[SLOTS];
+static unsigned broken_slots;   /* host tests: bit n makes writes to slot n fail */
 #endif
 static Slot pending;
 static unsigned latest = SLOTS-1;
+static unsigned failed;         /* slots that failed a write since boot: worn pages fail again */
 static uint32_t sequence;
 Save save;
 _Static_assert(sizeof save <= 384, "Save payload exceeds three pages");
@@ -34,7 +36,7 @@ int save_load(void)
     for (unsigned i = 0; i < SLOTS; ++i) {
         const volatile Slot *s = slots+i;
         uint32_t seq = s->page[3][1];
-        if (s->page[3][0] != 0x50455401 || s->page[3][2] != checksum(s)) continue;
+        if (s->page[3][0] != SAVE_MAGIC || s->page[3][2] != checksum(s)) continue;
         if (found && (int32_t)(seq-sequence) <= 0) continue;
         sequence = seq;
         latest = i;
@@ -95,11 +97,20 @@ static int write_page(unsigned slot, unsigned page)
 
 int save_commit(void)
 {
-    unsigned next = (latest+1) % SLOTS;
+    unsigned next = latest;
+    for (unsigned i = 1; next == latest && i < SLOTS; ++i)
+        if (!(failed & (1u << ((latest+i) % SLOTS)))) next = (latest+i) % SLOTS;
+    if (next == latest) {
+        /* Every other slot has failed: try them again in turn, never overwriting the newest save. */
+        failed = 0;
+        next = (latest+1) % SLOTS;
+    }
     copy_bytes(&pending, &save, sizeof save);
-    pending.page[3][0] = 0x50455401;
-    pending.page[3][1] = sequence+1;
+    pending.page[3][0] = SAVE_MAGIC;
+    /* Use up the number even if the write fails, so a retry always outranks a half-written slot. */
+    pending.page[3][1] = ++sequence;
     pending.page[3][2] = checksum(&pending);
+    int ok = 1;
 #ifdef __arm__
     if (CONTROL & (1u<<31)) {
         FLASH_REG(8) = 0x45670123;
@@ -107,14 +118,20 @@ int save_commit(void)
     }
     if (CONTROL & (1u<<31)) return 0;
     timings();
-    int ok = 1;
     for (unsigned p = 0; ok && p < PAGES; ++p) ok = write_page(next,p);
     CONTROL |= 1u<<31;
-    if (!ok) return 0;
 #else
-    slots[next] = pending;
+    if (broken_slots & (1u << next)) {
+        for (unsigned w = 0; w < WORDS; ++w) slots[next].page[0][w] = ~0u;   /* erased, then failed */
+        ok = 0;
+    } else {
+        slots[next] = pending;
+    }
 #endif
+    if (!ok) {
+        failed |= 1u << next;
+        return 0;
+    }
     latest = next;
-    ++sequence;
     return 1;
 }

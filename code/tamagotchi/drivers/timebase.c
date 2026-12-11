@@ -61,7 +61,7 @@ int timebase_stop(uint32_t duration_ms)
     REG32(RCC_BASE + 0x60) |= 1;
     uint32_t start = millis();
     while (!(REG32(RCC_BASE + 0x60) & 2))
-        if (millis()-start > 20) return 0;
+        if (millis()-start > 20) return -1;
     REG32(RCC_BASE + 0x54) = (REG32(RCC_BASE + 0x54) & ~(3u<<18)) | (1u<<18);
     LPTIM(0x10) = 0;
     LPTIM(0x0c) = 7u << 9;  /* LSI divided by 128, nominal 256 Hz */
@@ -74,7 +74,7 @@ int timebase_stop(uint32_t duration_ms)
     LPTIM(0x18) = period - 1;
     start = millis();
     while (!(LPTIM(0) & 16))
-        if (millis()-start > 20) { LPTIM(0x10) = 0; return 0; }
+        if (millis()-start > 20) { LPTIM(0x10) = 0; return -1; }
 
     uint32_t irq = irq_save();
     EXTI(4) |= BUTTON_LINES;

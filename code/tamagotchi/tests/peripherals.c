@@ -1,3 +1,4 @@
+#undef NDEBUG   /* the checks call the code under test inside assert() */
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>

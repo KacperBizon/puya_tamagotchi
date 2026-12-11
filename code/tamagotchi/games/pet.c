@@ -189,7 +189,9 @@ void pet_store(uint32_t now)
 }
 void pet_restore(uint32_t now)
 {
-    if (save.pet[0] < EGG || save.pet[0] > LOST) return;
+    if (save.pet[0] < EGG || save.pet[0] > LOST || save.pet[1] > MAX_NEED || save.pet[2] > MAX_NEED ||
+        save.pet[3] > MAX_NEED || save.pet[4] > 1)
+        return;
     pet.stage = save.pet[0];
     pet.food = save.pet[1];
     pet.joy = save.pet[2];

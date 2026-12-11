@@ -14,6 +14,12 @@ void shadow_start(void)
     buttons = streak = round_no = points = 0;
 }
 
+/* Only the timed phases run on their own; the prompts wait for the player and may sleep. */
+int shadow_running(void)
+{
+    return phase == WAIT || phase == PRESENT || phase == CATCH;
+}
+
 void shadow_presented(uint32_t now)
 {
     if (phase == PRESENT) {
@@ -107,15 +113,23 @@ void shadow_store(void)
     save.shadow_mode = buttons;
     save.shadow_best[0] = best[0];
     save.shadow_best[1] = best[1];
-    save.resumable[APP_SHADOW] = phase != RESULT;
+    /* Before the first round ends there is nothing to resume. */
+    save.resumable[APP_SHADOW] = phase != RESULT && round_no > 0;
 }
-void shadow_restore(void)
+int shadow_restore(void)
 {
     shadow_start();
+    best[0] = save.shadow_best[0];
+    best[1] = save.shadow_best[1];
+    if (save.shadow_round >= 10 || save.shadow_mode > 1 ||
+        save.shadow_points > 100u * save.shadow_round) {
+        save.resumable[APP_SHADOW] = 0;
+        return 0;
+    }
     round_no = save.shadow_round;
     points = save.shadow_points;
     buttons = save.shadow_mode;
     if (buttons) phase = RELEASE;
-    best[0] = save.shadow_best[0];
-    best[1] = save.shadow_best[1];
+    if (!round_no) save.resumable[APP_SHADOW] = 0;
+    return 1;
 }

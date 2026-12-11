@@ -1,4 +1,5 @@
 /* Seed late-game positions that would take many hours to reach from the launcher. */
+#undef NDEBUG   /* the checks call the code under test inside assert() */
 #include <assert.h>
 #include "oled.h"
 #include "games/snake.c"
@@ -34,7 +35,7 @@ static void snake_last_cell(void)
     uint8_t expected[CELLS];
     copy_bytes(expected, snake.body, snake.length);
     snake_start(0);
-    snake_restore(9);
+    assert(snake_restore(9));
     assert(snake.length == CELLS-1);
     for (unsigned j = 0; j < snake.length; ++j) assert(snake.body[j] == expected[j]);
     render(snake_draw);
@@ -56,7 +57,7 @@ static void four_lines(uint32_t lines, uint32_t score)
     well.y = HEIGHT - 4;
     tetris_store(10);
     tetris_start(0);
-    tetris_restore(10);
+    assert(tetris_restore(10));
     assert(well.x == -2 && well.y == HEIGHT-4 && well.lines == lines && well.score == score);
     assert(fits(well.x, well.y, well.rotation));
     render(tetris_draw);
@@ -92,8 +93,42 @@ static void tetris_controls(void)
     }
 }
 
+/* Saves from another firmware layout must be refused before they index past the arrays. */
+static void corrupt_saves(void)
+{
+    snake_start(0);
+    snake_store(0);
+    assert(snake_restore(0) && snake_running());
+    save.snake[0] = 255;                 /* longer than the board */
+    assert(!snake_restore(0));
+    snake_start(0);
+    snake_store(0);
+    save.snake[1] = 0;                   /* head in the corner, body trailing west off the grid */
+    assert(!snake_restore(0));
+    snake_start(0);
+    snake_store(0);
+    save.snake[3] = 4;                   /* unknown direction */
+    assert(!snake_restore(0));
+
+    tetris_start(0);
+    tetris_store(0);
+    assert(tetris_restore(0) && tetris_running());
+    save.tetris[58] = TYPES;             /* unknown piece */
+    assert(!tetris_restore(0));
+    tetris_start(0);
+    tetris_store(0);
+    save.tetris[57] = HEIGHT;            /* piece below the floor */
+    assert(!tetris_restore(0));
+    tetris_start(0);
+    tetris_store(0);
+    save.tetris[1] = 0xf0;               /* row 0 has cells outside the well */
+    assert(!tetris_restore(0));
+    tetris_start(0);
+}
+
 int main(void)
 {
+    corrupt_saves();
     snake_last_cell();
     tetris_controls();
     four_lines(9, 100);

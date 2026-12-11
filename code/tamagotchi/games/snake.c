@@ -8,6 +8,7 @@
 
 enum { COLS = 16, ROWS = 14, CELLS = COLS * ROWS };
 enum Direction { NORTH, EAST, SOUTH, WEST };
+static const int8_t dx[] = {0, 1, 0, -1}, dy[] = {-1, 0, 1, 0};
 
 static struct {
     uint8_t body[CELLS], length, food, direction, turns[2], queued, finished;
@@ -43,6 +44,8 @@ void snake_start(uint32_t now)
     place_food();
 }
 
+int snake_running(void) { return !snake.finished; }
+
 static void turn(uint8_t dir)
 {
     unsigned last = snake.queued ? snake.turns[snake.queued - 1] : snake.direction;
@@ -70,7 +73,6 @@ GameUpdate snake_update(uint8_t pressed, uint32_t now)
         snake.turns[0] = snake.turns[1];
         --snake.queued;
     }
-    static const int8_t dx[] = {0, 1, 0, -1}, dy[] = {-1, 0, 1, 0};
     int x = snake.body[0] % COLS + dx[snake.direction];
     int y = snake.body[0] / COLS + dy[snake.direction];
     int cell = y * COLS + x;
@@ -147,10 +149,13 @@ void snake_store(uint32_t now)
     if (snake.finished && snake.length-3u > save.best[0]) save.best[0] = snake.length-3u;
 }
 
-void snake_restore(uint32_t now)
+int snake_restore(uint32_t now)
 {
-    static const int8_t delta[] = {-COLS, 1, COLS, -1};
     const uint8_t *s = save.snake;
+    /* A finished snake (CELLS long) is never resumable, so the body always fits. */
+    if (s[0] < 3 || s[0] >= CELLS || s[1] >= CELLS || s[2] >= CELLS || s[3] > WEST || s[4] > 2 ||
+        (s[4] > 0 && s[5] > WEST) || (s[4] > 1 && s[6] > WEST))
+        return 0;
     snake.length = s[0];
     snake.body[0] = s[1];
     snake.food = s[2];
@@ -162,8 +167,13 @@ void snake_restore(uint32_t now)
     copy_bytes(&elapsed, s+7, 4);
     snake.moved = now - elapsed;
     snake.finished = 0;
+    int x = snake.body[0] % COLS, y = snake.body[0] / COLS;
     for (unsigned i = 1; i < snake.length; ++i) {
-        unsigned code = s[11 + (i-1)/4] >> (2*((i-1)%4));
-        snake.body[i] = snake.body[i-1] + delta[code & 3];
+        unsigned code = (s[11 + (i-1)/4] >> (2*((i-1)%4))) & 3u;
+        x += dx[code];
+        y += dy[code];
+        if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return 0;   /* body left the grid */
+        snake.body[i] = (uint8_t)(y * COLS + x);
     }
+    return 1;
 }

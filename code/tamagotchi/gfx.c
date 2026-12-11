@@ -3,6 +3,7 @@
 
 /* Screen checks catch clipped layouts before the page renderer trims them. */
 #ifdef GFX_CHECK_BOUNDS
+#undef NDEBUG   /* the checks are the point of this build */
 #include <assert.h>
 #include <string.h>
 static void check_bounds(int x, int y, int w, int h)
