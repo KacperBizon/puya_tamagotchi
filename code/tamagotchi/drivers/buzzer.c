@@ -13,18 +13,8 @@
 
 #define GAP_MS      12u                     /* silent gap at the end of a note */
 
-/* Timer tick is 4 MHz (24 MHz / (PSC 5 + 1)). ARR = 4 MHz / f - 1, rounded.
- * One entry per note from NOTE_C3 (index 0) to NOTE_B7, equal temperament, A4 = 440 Hz. */
-static const uint16_t note_arr[NOTE_COUNT - 1] = {
-    /* octave 3 */ 30577,28861,27241,25712,24269,22907,21621,20407,19262,18181,17160,16197,
-    /* octave 4 */ 15288,14430,13620,12855,12134,11453,10810,10203, 9630, 9090, 8580, 8098,
-    /* octave 5 */  7644, 7214, 6809, 6427, 6066, 5726, 5404, 5101, 4815, 4544, 4289, 4049,
-    /* octave 6 */  3821, 3607, 3404, 3213, 3033, 2862, 2702, 2550, 2407, 2272, 2144, 2024,
-    /* octave 7 */  1910, 1803, 1702, 1606, 1516, 1431, 1350, 1275, 1203, 1135, 1072, 1011,
-};
-
 /* Fade-out: PWM duty in 1/256 steps for the four quarters of a note (50 %, 38 %, 22 %, 9 %). */
-static const uint16_t duty256[4] = { 128, 96, 56, 24 };
+static const uint8_t duty256[4] = { 128, 96, 56, 24 };
 
 static const buzzer_step_t *g_song;
 static unsigned             g_len;
@@ -47,12 +37,11 @@ static void start_step(void)
 
     g_dur     = s->ms ? s->ms : 1u;
     g_elapsed = 0;
-    if (s->note == NOTE_REST || s->note >= NOTE_COUNT) {
-        g_arr = 0;
+    g_arr = s->note;
+    if (g_arr == NOTE_REST) {
         TIM1_CCR2 = 0;
         return;
     }
-    g_arr = note_arr[s->note - 1u];
     TIM1_ARR = g_arr;
     set_level(0);
     TIM1_EGR = 1u;                          /* latch ARR/CCR2 now: the note starts exactly on time */

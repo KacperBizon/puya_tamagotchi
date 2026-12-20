@@ -101,20 +101,49 @@ void gfx_bitmap(int x, int y, int w, int h, const uint8_t *bits)
     }
 }
 
+/* Unpack one full-width page; the format is described in assets/pack_gallery.py. */
+static void unpack(uint8_t *out, const uint8_t *src)
+{
+    for (unsigned x = 0; x < OLED_WIDTH; ) {
+        unsigned control = *src++;
+        unsigned repeat = control >= 128;
+        unsigned n = repeat ? control - 126 : control + 1;
+        while (n-- && x < OLED_WIDTH) {
+            out[x++] = *src;
+            if (!repeat) ++src;
+        }
+        if (repeat) ++src;
+    }
+}
+
+void gfx_packed(const uint8_t *src)
+{
+    unpack(raster, src);
+}
+
+/* Draw one packed page at half size, 64x4 pixels. A pixel is lit when at least two of its four are. */
+void gfx_packed_half(int x, int y, const uint8_t *src)
+{
+    static const uint8_t count[] = {0, 1, 1, 2};
+    uint8_t full[OLED_WIDTH];
+    if (y + 4 <= page_y || y >= page_y + 8) return;
+    unpack(full, src);
+    for (int i = 0; i < OLED_WIDTH / 2; ++i)
+        for (int row = 0; row < 4; ++row)
+            if (count[(full[2 * i] >> (2 * row)) & 3] + count[(full[2 * i + 1] >> (2 * row)) & 3] >= 2)
+                gfx_fill(x + i, y + row, 1, 1);
+}
+
 void gfx_text(int x, int y, const char *s, unsigned scale)
 {
     check_bounds(x, y, *s ? (6 * strlen(s) - 1) * scale : 0, 7 * scale);
     if (page_y >= y + (int)(7 * scale) || page_y + 8 <= y) return;
     for (; *s; ++s, x += 6 * scale) {
         const uint8_t *g = glyph(*s);
-        if (scale == 1) {
-            gfx_bitmap(x, y, 5, 7, g);
-        } else {
-            for (int col = 0; col < 5; ++col)
-                for (int row = 0; row < 7; ++row)
-                    if (g[col] & (1u << row))
-                        gfx_fill(x + col * scale, y + row * scale, scale, scale);
-        }
+        for (unsigned col = 0; col < 5; ++col)
+            for (unsigned row = 0; row < 7; ++row)
+                if (g[col] & (1u << row))
+                    gfx_fill(x + col * scale, y + row * scale, scale, scale);
     }
 }
 

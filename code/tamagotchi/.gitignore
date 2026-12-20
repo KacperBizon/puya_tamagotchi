@@ -19,3 +19,4 @@
 
 /tests/save_recovery
 /tests/shadow
+__pycache__/

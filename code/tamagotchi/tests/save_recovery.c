@@ -15,19 +15,20 @@ int main(void)
     save = fresh;
     assert(save_commit());
     Slot replacement = slots[0];
-    for (unsigned cut = 0; cut <= PAGES * (WORDS+1); ++cut) {
+    for (unsigned cut = 0; cut <= PAGES * (PAGE_WORDS+1); ++cut) {
         slots[0] = original;
         unsigned step = 0;
         for (unsigned p = 0; p < PAGES; ++p) {
-            if (step++ < cut) memset(slots[0].page[p], 0xff, 128);
-            for (unsigned w = 0; w < WORDS; ++w)
-                if (step++ < cut) slots[0].page[p][w] = replacement.page[p][w];
+            uint32_t *page = &slots[0].word[p * PAGE_WORDS];
+            if (step++ < cut) memset(page, 0xff, 128);
+            for (unsigned w = 0; w < PAGE_WORDS; ++w)
+                if (step++ < cut) page[w] = replacement.word[p * PAGE_WORDS + w];
         }
         assert(save_load());
         assert(!memcmp(&save, &old, sizeof save) || !memcmp(&save, &fresh, sizeof save));
     }
     assert(!memcmp(&save, &fresh, sizeof save));
-    slots[0].page[1][10] ^= 1;
+    slots[0].word[30] ^= 1;
     assert(save_load() && !memcmp(&save, &old, sizeof save));
 
     /* A slot that fails to write is skipped from then on, while another slot is left. */

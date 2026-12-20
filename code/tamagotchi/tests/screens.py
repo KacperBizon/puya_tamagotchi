@@ -4,8 +4,12 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 
 from PIL import Image, ImageChops
+
+sys.path.insert(0, "assets")
+from pack_gallery import load_frames
 
 UP, RIGHT, DOWN, LEFT, HOME = 1, 2, 4, 8, 16
 WIDTH = HEIGHT = 128
@@ -34,6 +38,16 @@ def expect_text(screen, x, y, text, scale=1):
     assert screen.crop((x, y, x + w, y + h)).tobytes() == expected.tobytes(), text
 
 
+def halved(image):
+    """The 64x64 picture shown on the title screen: lit where at least two of four pixels are."""
+    result = Image.new("1", (64, 64))
+    for y in range(64):
+        for x in range(64):
+            lit = sum(bool(image.getpixel((2 * x + i, 2 * y + j))) for i in (0, 1) for j in (0, 1))
+            result.putpixel((x, y), 255 if lit >= 2 else 0)
+    return result
+
+
 def wing_width(screen, center, top, widths, height):
     # Include the one-pixel vertical bob and the empty margin around folded wings.
     w = widths[0]
@@ -50,7 +64,10 @@ def wing_width(screen, center, top, widths, height):
 
 def verify(board):
     now = 0xfffffe00  # Title animation crosses the 32-bit millisecond rollover.
-    captures = []
+    captures = {}
+    butterfly, heart, troll = (load_frames(f"assets/gallery/{name}")
+                               for name in ("butterfly.gif", "heart.gif", "trollface.png"))
+    title_area = (32, 24, 96, 88)
     slept = contrast = None  # Stop mode deadline (None after a WFI sleep) and contrast after the last step
 
     def step(delay=0, keys=0, held=None, light=3000, fail=NO_FAULT, wake=0):
@@ -80,94 +97,142 @@ def verify(board):
         step(WAKE_SETTLE_MS, **kw)
         return screen
 
-    def animation(screen, center, top, widths, height):
-        seen = set()
-        for phase in range(4):
-            if phase:
-                screen = step(180)
-            width = wing_width(screen, center, top, widths, height)
-            seen.add(width)
-            if width == widths[0]:
-                open_wings = screen
-        assert seen == set(widths)
-        return open_wings
+    def play(screen, frames, show, elapsed):
+        """Check that `screen` starts `frames` and that each one lasts as long as it should."""
+        for i, (image, ms) in enumerate(frames):
+            assert show(screen) == image.tobytes(), f"Frame {i}"
+            if len(frames) == 1:
+                return screen
+            assert show(step(ms - elapsed - 1)) == image.tobytes(), "The frame changed early"
+            screen = step(1)
+            elapsed = 0
+        assert show(screen) == frames[0][0].tobytes(), "The animation did not loop"
+        return screen
+
+    def small(frames):
+        return [(halved(image), ms) for image, ms in frames]
+
+    full = Image.Image.tobytes
+    cropped = lambda screen: screen.crop(title_area).tobytes()
 
     title = step()
     expect_text(title, None, 9, "TAMAGOTCHI", 2)
-    captures.append(title)
-    animation(title, 64, 37, (57, 43, 25), 43)
+    expect_text(title, None, 108, "PRESS ANY SWITCH")
+    # At half size the gallery's butterfly is the original sprite, pixel for pixel.
+    assert wing_width(title, 64, 37, (57, 43, 25), 43) == 57
+    captures["title"] = play(title, small(butterfly), cropped, 0)
     # This title-screen seed places Snake's first fruit one cell east of its head.
     menu = step(1426 - now, RIGHT)
     assert step(24, held=RIGHT).tobytes() == menu.tobytes()
     step(24)
     expect_text(menu, None, 4, "SELECT APP", 2)
-    for i, name in enumerate(("TAMAGOTCHI", "SNAKE", "TETRIS")):
+    for i, name in enumerate(("SNAKE", "TETRIS", "SHADOW CATCH")):
         expect_text(menu, 53, 34 + i * 29, name)
-    animation(menu, 18, 26, (29, 21, 13), 21)
-    # Verify both wrap directions before launching the pet.
-    wing_width(press(UP), 18, 84, (29, 21, 13), 21)
-    menu = press(DOWN)
-    wing_width(menu, 18, 26, (29, 21, 13), 21)
-    captures.append(menu)
-    egg = press(RIGHT)
-    expect_text(egg, 3, 3, "EGG")
-    captures.append(egg)
-    larva = press(UP)
-    expect_text(larva, 3, 3, "CATERPILLAR")
-    expect_text(press(UP), None, 61, "MUNCH MUNCH")
-    expect_text(press(RIGHT), None, 61, "HAPPY DANCE")
-    expect_text(press(DOWN), None, 61, "GOOD NIGHT")
-    expect_text(press(DOWN), None, 61, "WIDE AWAKE")
-    captures.append(larva)
-    press(RIGHT)
+    seen = {wing_width(step(180), 18, 26, (29, 21, 13), 21) for _ in range(4)}
+    assert seen == {29, 21, 13}
+    # The launcher wraps in both directions. The gallery and settings sit at the end.
+    expect_text(press(UP), 53, 92, "SETTINGS")
+    captures["menu end"] = press(UP)
+    expect_text(captures["menu end"], 53, 92, "GALLERY")
+    wing_width(captures["menu end"], 18, 84, (29, 21, 13), 21)
+
+    # Gallery: every picture in file name order, playing on time. press() ends with a 24 ms step.
+    captures["butterfly"] = play(press(RIGHT), butterfly, full, 24)
+    captures["heart"] = play(press(RIGHT), heart, full, 24)
+    captures["troll"] = play(press(RIGHT), troll, full, 24)
+    assert full(press(RIGHT)) == full(butterfly[0][0])
+    assert full(press(LEFT)) == full(troll[0][0])
+    # An open picture stays on at full brightness until a switch is pressed.
+    for _ in range(10):
+        assert full(step(60000)) == full(troll[0][0]) and contrast == FULL and slept is None
+    # UP turns the display off, also while it is still held. Any switch brings the picture back.
+    for key in (UP, RIGHT, DOWN, LEFT):
+        step(24, UP)
+        assert step(24, held=UP).getbbox() is None and slept is None, "UP left the display on"
+        assert step(3000, held=UP).getbbox() is None and slept is None
+        assert step(24).getbbox() is None and slept is not None, "Stop mode did not start"
+        assert step(600000).getbbox() is None, "The timer lit the display"
+        assert full(wake(key)) == full(troll[0][0]) and contrast == FULL
+        assert full(step(24)) == full(troll[0][0]), "The waking press left the picture"
+    step(24, UP)
+    step(24)
+    assert full(step(1000, wake=1)) == full(troll[0][0])   # woken before the press is debounced
+    assert full(press(UP)) == full(troll[0][0])
+    step(WAKE_SETTLE_MS)
+    expect_text(press(DOWN), 53, 92, "GALLERY")
+
+    # Settings: leaving the picker keeps the title picture, RIGHT replaces it.
+    expect_text(press(DOWN), 53, 92, "SETTINGS")
+    picker = press(RIGHT)
+    expect_text(picker, None, 6, "TITLE PICTURE")
+    expect_text(picker, 89, 94, "IN USE")
+    play(picker, small(butterfly), cropped, 24)
+    assert cropped(press(UP)) == full(small(troll)[0][0])
+    expect_text(press(LEFT), 53, 92, "SETTINGS")
+    assert cropped(press(LEFT)) == full(small(butterfly)[0][0])
     press(LEFT)
-    wing_width(press(DOWN), 18, 55, (29, 21, 13), 21)
+    press(RIGHT)
+    press(DOWN)
+    picker = press(DOWN)
+    assert cropped(picker) == full(small(troll)[0][0])
+    expect_text(picker, 34, 94, "3")
+    captures["settings"] = press(RIGHT)
+    expect_text(captures["settings"], 89, 94, "IN USE")
+    press(LEFT)
+    captures["title troll"] = press(LEFT)
+    assert cropped(captures["title troll"]) == full(small(troll)[0][0])
+    expect_text(captures["title troll"], None, 108, "PRESS ANY SWITCH")
+    # The same seed as before, for the fruit.
+    step((1426 - now) & 0xffffffff, RIGHT)
+    step(24)
+    captures["menu"] = press(DOWN)
+    wing_width(captures["menu"], 18, 26, (29, 21, 13), 21)
+
     snake = press(RIGHT)
     expect_text(snake, 7, 4, "SNAKE")
     expect_text(step(280), 106, 4, "1")
+    # Leave the round and resume it, then start over instead.
+    expect_text(press(LEFT | RIGHT | HOME), None, 4, "SELECT APP", 2)
+    captures["resume"] = press(RIGHT)
+    expect_text(captures["resume"], None, 40, "RIGHT RESUME")
+    expect_text(press(RIGHT), 106, 4, "1")
+    press(LEFT | RIGHT | HOME)
+    press(RIGHT)
+    expect_text(press(DOWN), 106, 4, "0")
     step(280, UP)
     for _ in range(8):
         result = step(280)
     expect_text(result, None, 15, "GAME OVER", 2)
+    expect_text(result, 25, 65, "BEST")
     expect_text(press(UP), 7, 4, "SNAKE")
-    menu = press(LEFT | RIGHT | HOME)
-    expect_text(menu, None, 4, "SELECT APP", 2)
-    captures.extend((snake, result))
+    captures.update({"snake": snake, "snake over": result})
+    press(LEFT | RIGHT | HOME)
     press(DOWN)
     tetris = press(RIGHT)
     expect_text(tetris, 69, 5, "TETRIS")
     well = (8, 12, 58, 112)
     moved = press(LEFT)
     assert ImageChops.difference(tetris.crop(well), moved.crop(well)).getbbox()
+    press(LEFT | RIGHT | HOME)
+    press(RIGHT)
+    assert press(RIGHT).crop(well).tobytes() == moved.crop(well).tobytes(), "Tetris resumed another board"
     press(RIGHT)
     press(UP)
     expect_text(press(DOWN), 69, 88, "1")
-    for _ in range(6):
-        result = step(30000, held=DOWN)
-    for _ in range(400):
+    for i in range(400):
         result = step(360, held=DOWN)
+        if i == 60:
+            captures["tetris"] = result
         if not result.getpixel((6, 10)):  # The well border disappears on top-out.
             break
     expect_text(result, None, 15, "GAME OVER", 2)
     expect_text(press(UP), 69, 5, "TETRIS")
     expect_text(press(LEFT | RIGHT | HOME), None, 4, "SELECT APP", 2)
-    captures.extend((tetris, result))
-    press(DOWN)
-    press(DOWN)
-    for _ in range(6):
-        step(7200000)
-    wake(UP)
-    adult = press(RIGHT)
-    expect_text(adult, 3, 3, "BUTTERFLY")
-    adult = animation(adult, 64, 16, (57, 43, 25), 43)
-    expect_text(step(2000, light=400), 95, 3, "NIGHT")
-    captures.insert(4, adult)
-    for _ in range(15):
-        empty = step(7200000, held=DOWN)
-    expect_text(empty, None, 18, "EMPTY NEST", 2)
-    expect_text(press(UP), 3, 3, "EGG")
+    captures["tetris over"] = result
     press(LEFT)
+
     # A failed page write must be retried and redraw the complete screen.
+    press(RIGHT)
     partial = step(24, LEFT, fail=7)
     expect_text(partial, None, 9, "TAMAGOTCHI", 2)
     expect_text(partial, None, 117, "UP/DOWN  RIGHT OPEN")
@@ -177,7 +242,7 @@ def verify(board):
     expect_text(recovered, None, 108, "PRESS ANY SWITCH")
     # A Shadow Catch prompt waits for the player, so it must not hold the display on.
     press(RIGHT)
-    press(UP)
+    press(DOWN)
     expect_text(press(RIGHT), None, 47, "UNCOVER SENSOR")
     assert step(60000).getbbox() is None, "Shadow Catch kept the display on"
     # The switch that wakes the display is ignored, or RIGHT would sample the sensor.
@@ -212,7 +277,10 @@ def verify(board):
     for _ in range(3):
         assert step(1000).getbbox() is None, "Shadow Catch started a round with the display off"
     expect_text(wake(UP), None, 47, "RELEASE")
-    expect_text(step(), None, 47, "WAIT")
+    captures["shadow"] = step()
+    expect_text(captures["shadow"], None, 47, "WAIT")
+    press(LEFT | RIGHT | HOME)
+    assert step(60000).getbbox() is None, "The launcher kept the display on"
     return captures
 
 
@@ -228,8 +296,8 @@ if __name__ == "__main__":
             board.stdin.close()
         assert board.wait() == 0
     if args.preview:
-        sheet = Image.new("L", (3 * 132 + 4, 3 * 132 + 4), 72)
-        for i, screen in enumerate(screens):
-            sheet.paste(screen, (4 + 132 * (i % 3), 4 + 132 * (i // 3)))
+        sheet = Image.new("L", (4 * 132 + 4, (len(screens) + 3) // 4 * 132 + 4), 72)
+        for i, screen in enumerate(screens.values()):
+            sheet.paste(screen, (4 + 132 * (i % 4), 4 + 132 * (i // 4)))
         sheet.resize((sheet.width * 2, sheet.height * 2), Image.Resampling.NEAREST).save(args.preview)
-    print("Passed launcher, game controls, pet lifecycle, sleep and wake, OLED recovery and butterfly frame checks.")
+    print("Passed launcher, gallery, settings, game controls, resume, sleep and wake and OLED recovery checks.")

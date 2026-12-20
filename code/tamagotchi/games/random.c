@@ -14,5 +14,3 @@ unsigned random_below(unsigned limit)
     state ^= state << 5;
     return state % limit;
 }
-
-uint32_t random_state(void) { return state; }

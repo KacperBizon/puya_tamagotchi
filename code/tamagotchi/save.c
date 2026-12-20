@@ -1,10 +1,11 @@
 #include "save.h"
 #include "drivers/py32.h"
 
-enum { PAGES = 4, WORDS = 32, SLOTS = 4 };
-typedef struct { uint32_t page[PAGES][WORDS]; } Slot;
+/* A slot holds the Save, then the magic, a sequence number and a checksum in its last words. */
+enum { PAGES = 2, PAGE_WORDS = 32, WORDS = PAGES * PAGE_WORDS, MAGIC = WORDS - 3, SEQUENCE, CHECKSUM, SLOTS = 4 };
+typedef struct { uint32_t word[WORDS]; } Slot;
 #ifdef __arm__
-static const volatile Slot *const slots = (const volatile Slot *)0x08005800;
+static const volatile Slot *const slots = (const volatile Slot *)0x08005c00;
 #else
 static Slot slots[SLOTS];
 static unsigned broken_slots;   /* host tests: bit n makes writes to slot n fail */
@@ -14,18 +15,23 @@ static unsigned latest = SLOTS-1;
 static unsigned failed;         /* slots that failed a write since boot: worn pages fail again */
 static uint32_t sequence;
 Save save;
-_Static_assert(sizeof save <= 384, "Save payload exceeds three pages");
+
+static void copy_bytes(void *to, const void *from, unsigned n)
+{
+    uint8_t *d = to;
+    const uint8_t *s = from;
+    while (n--) *d++ = *s++;
+}
+
+_Static_assert(sizeof save <= 4 * MAGIC, "Save payload does not fit in a slot");
 
 static uint32_t checksum(const volatile Slot *slot)
 {
     uint32_t crc = ~0u;
-    for (unsigned page = 0; page < PAGES; ++page) {
-        unsigned count = page == 3 ? 2 : WORDS;
-        for (unsigned i = 0; i < count; ++i) {
-            crc ^= slot->page[page][i];
-            for (unsigned bit = 0; bit < 32; ++bit)
-                crc = (crc >> 1) ^ ((0u - (crc & 1)) & 0xedb88320u);
-        }
+    for (unsigned i = 0; i < CHECKSUM; ++i) {
+        crc ^= slot->word[i];
+        for (unsigned bit = 0; bit < 32; ++bit)
+            crc = (crc >> 1) ^ ((0u - (crc & 1)) & 0xedb88320u);
     }
     return ~crc;
 }
@@ -35,8 +41,8 @@ int save_load(void)
     int found = 0;
     for (unsigned i = 0; i < SLOTS; ++i) {
         const volatile Slot *s = slots+i;
-        uint32_t seq = s->page[3][1];
-        if (s->page[3][0] != SAVE_MAGIC || s->page[3][2] != checksum(s)) continue;
+        uint32_t seq = s->word[SEQUENCE];
+        if (s->word[MAGIC] != SAVE_MAGIC || s->word[CHECKSUM] != checksum(s)) continue;
         if (found && (int32_t)(seq-sequence) <= 0) continue;
         sequence = seq;
         latest = i;
@@ -73,7 +79,8 @@ static int ready(void)
 
 static int write_page(unsigned slot, unsigned page)
 {
-    volatile uint32_t *dst = (volatile uint32_t *)slots[slot].page[page];
+    volatile uint32_t *dst = (volatile uint32_t *)&slots[slot].word[page * PAGE_WORDS];
+    const uint32_t *src = &pending.word[page * PAGE_WORDS];
     STATUS = 0x8011;
     CONTROL |= 2;
     dst[0] = 0xff;
@@ -82,15 +89,15 @@ static int write_page(unsigned slot, unsigned page)
     if (!ok) return 0;
     CONTROL |= 1;
     uint32_t irq = irq_save();
-    for (unsigned i = 0; i < WORDS; ++i) {
-        if (i == WORDS-1) CONTROL |= 1u<<19;
-        dst[i] = pending.page[page][i];
+    for (unsigned i = 0; i < PAGE_WORDS; ++i) {
+        if (i == PAGE_WORDS-1) CONTROL |= 1u<<19;
+        dst[i] = src[i];
     }
     irq_restore(irq);
     ok = ready();
     CONTROL &= ~1u;
-    for (unsigned i = 0; i < WORDS; ++i)
-        if (dst[i] != pending.page[page][i]) return 0;
+    for (unsigned i = 0; i < PAGE_WORDS; ++i)
+        if (dst[i] != src[i]) return 0;
     return ok;
 }
 #endif
@@ -106,10 +113,10 @@ int save_commit(void)
         next = (latest+1) % SLOTS;
     }
     copy_bytes(&pending, &save, sizeof save);
-    pending.page[3][0] = SAVE_MAGIC;
+    pending.word[MAGIC] = SAVE_MAGIC;
     /* Use up the number even if the write fails, so a retry always outranks a half-written slot. */
-    pending.page[3][1] = ++sequence;
-    pending.page[3][2] = checksum(&pending);
+    pending.word[SEQUENCE] = ++sequence;
+    pending.word[CHECKSUM] = checksum(&pending);
     int ok = 1;
 #ifdef __arm__
     if (CONTROL & (1u<<31)) {
@@ -122,7 +129,7 @@ int save_commit(void)
     CONTROL |= 1u<<31;
 #else
     if (broken_slots & (1u << next)) {
-        for (unsigned w = 0; w < WORDS; ++w) slots[next].page[0][w] = ~0u;   /* erased, then failed */
+        for (unsigned w = 0; w < PAGE_WORDS; ++w) slots[next].word[w] = ~0u;   /* erased, then failed */
         ok = 0;
     } else {
         slots[next] = pending;

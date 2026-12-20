@@ -10,6 +10,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 #include "board.h"
 #include "buzzer.h"
 #include "i2c.h"
@@ -35,7 +40,13 @@ static void read_step(void)
     now = tick;
 }
 
-void board_init(void) { read_step(); }
+void board_init(void)
+{
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);   /* frames are raw bytes: keep 0x0a as it is */
+#endif
+    read_step();
+}
 uint32_t millis(void) { return now; }
 void delay_ms(uint32_t ms) { (void)ms; }
 

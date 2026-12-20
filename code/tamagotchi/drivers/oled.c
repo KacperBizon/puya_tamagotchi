@@ -41,7 +41,7 @@ int oled_page(unsigned page, const uint8_t *data)
 {
     if (!goto_row(page) || !begin(0x40)) return 0;
     for (unsigned x = 0; x < OLED_WIDTH; ++x)
-        if (!i2c_put(data[x])) return 0;
+        if (!i2c_put(data ? data[x] : 0)) return 0;
     return i2c_stop();
 }
 
@@ -65,10 +65,9 @@ int oled_init(void)
     };
     static const uint8_t on = 0xAF;
 
-    static const uint8_t blank[OLED_WIDTH] = {0};
     if (!send_cmds(init, sizeof init)) return 0;
     for (unsigned page = 0; page < OLED_PAGES; ++page)
-        if (!oled_page(page, blank)) return 0;
+        if (!oled_page(page, 0)) return 0;
     delay_ms(100);
     return send_cmds(&on, 1);
 }

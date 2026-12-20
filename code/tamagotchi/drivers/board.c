@@ -31,37 +31,10 @@ static void clock_init(void)
     RCC_ICSCR = (RCC_ICSCR & 0xFFFF0000u) | HSI_TRIM_WORD;
 }
 
-#define MODE_IN 0u
-#define MODE_OUT 1u
-#define MODE_AF 2u
-#define MODE_ANALOG 3u
-#define PULL_UP 1u
-
-static void gpio_mode(uintptr_t b, unsigned pin, uint32_t mode)
+static void set_bits(volatile uint32_t *reg, uint32_t mask, uint32_t value)
 {
-    uint32_t v = GPIO_MODER(b);
-    v &= ~(3u << (pin * 2u));
-    v |= (mode << (pin * 2u));
-    GPIO_MODER(b) = v;
+    *reg = (*reg & ~mask) | value;
 }
-
-static void gpio_pull(uintptr_t b, unsigned pin, uint32_t pull)
-{
-    uint32_t v = GPIO_PUPDR(b);
-    v &= ~(3u << (pin * 2u));
-    v |= (pull << (pin * 2u));
-    GPIO_PUPDR(b) = v;
-}
-
-static void gpio_af(uintptr_t b, unsigned pin, uint32_t af)   /* pin 0..7 */
-{
-    uint32_t v = GPIO_AFRL(b);
-    v &= ~(0xFu << (pin * 4u));
-    v |= (af << (pin * 4u));
-    GPIO_AFRL(b) = v;
-}
-
-static void gpio_opendrain(uintptr_t b, unsigned pin) { GPIO_OTYPER(b) |= (1u << pin); }
 
 static void pin_write(uintptr_t b, unsigned pin, int high)
 {
@@ -85,32 +58,16 @@ static void gpio_init(void)
     led_red(0);
     led_white(0);
     ldr_power(0);
-    gpio_mode(GPIOA_BASE, PIN_RED, MODE_OUT);
-    gpio_mode(GPIOA_BASE, PIN_WHITE, MODE_OUT);
-    gpio_mode(GPIOA_BASE, PIN_LDR_DRV, MODE_OUT);
+    /* PA0, PA1 and PA3 outputs; PA4..PA7 buttons: inputs with pull-ups. */
+    set_bits(&GPIO_PUPDR(GPIOA_BASE), 0xff00, 0x5500);
+    set_bits(&GPIO_MODER(GPIOA_BASE), 0xffcf, 0x0045);
 
-    /* Buttons PA4..PA7 */
-    for (unsigned p = 4; p <= 7; p++) {
-        gpio_pull(GPIOA_BASE, p, PULL_UP);
-        gpio_mode(GPIOA_BASE, p, MODE_IN);
-    }
-
-    /* PB0 -> TIM1_CH2 (AF2) */
-    gpio_af(GPIOB_BASE, 0, 2);
-    gpio_mode(GPIOB_BASE, 0, MODE_AF);
-
-    /* PB1 -> ADC_IN0, analog */
-    gpio_mode(GPIOB_BASE, 1, MODE_ANALOG);
-
-    /* PB3 SCL / PB4 SDA -> I2C1 (AF6), open drain + internal pull-up as a fallback */
-    gpio_af(GPIOB_BASE, 3, 6);
-    gpio_af(GPIOB_BASE, 4, 6);
-    gpio_opendrain(GPIOB_BASE, 3);
-    gpio_opendrain(GPIOB_BASE, 4);
-    gpio_pull(GPIOB_BASE, 3, PULL_UP);
-    gpio_pull(GPIOB_BASE, 4, PULL_UP);
-    gpio_mode(GPIOB_BASE, 3, MODE_AF);
-    gpio_mode(GPIOB_BASE, 4, MODE_AF);
+    /* PB0: TIM1_CH2 (AF2). PB1: ADC_IN0, analog.
+     * PB3 SCL, PB4 SDA: I2C1 (AF6), open drain with internal pull-ups as a fallback. */
+    set_bits(&GPIO_AFRL(GPIOB_BASE), 0x000ff00f, 0x00066002);
+    GPIO_OTYPER(GPIOB_BASE) |= 0x18;
+    set_bits(&GPIO_PUPDR(GPIOB_BASE), 0x03c0, 0x0140);
+    set_bits(&GPIO_MODER(GPIOB_BASE), 0x03cf, 0x028e);
 }
 
 static int adc_init(void)

@@ -19,13 +19,11 @@ static const uint16_t shapes[TYPES][4] = {
     {0x0074, 0x0622, 0x0170, 0x0223}, /* L */
 };
 
-static struct {
-    uint16_t rows[HEIGHT];
-    uint32_t score, lines, fell_at, sideways_at, landed_at;
-    int8_t x, y, sideways;
-    uint8_t piece, next, rotation, bag[TYPES], remaining;
-    uint8_t repeating, landed, finished;
-} well;
+#define well save.tetris
+_Static_assert(sizeof well.rows / sizeof well.rows[0] == HEIGHT && sizeof well.bag == TYPES, "Save layout");
+static uint32_t fell_at, sideways_at, landed_at;
+static int sideways;               /* direction of the held key: -1, 0 or 1 */
+static uint8_t repeating, landed;
 
 static unsigned draw_piece(void)
 {
@@ -61,24 +59,26 @@ static void spawn(uint32_t now)
     well.next = draw_piece();
     well.x = 3;
     well.y = 0;
-    well.rotation = well.landed = 0;
-    well.fell_at = now;
+    well.rotation = landed = 0;
+    fell_at = now;
     if (!fits(well.x, well.y, 0)) {
-        well.finished = 1;
+        well.active = 0;
+        if (well.score > save.best[1]) save.best[1] = well.score;
         feedback(CUE_LOSS, now);
     }
 }
 
-void tetris_start(uint32_t now)
+void tetris_start(int resume, uint32_t now)
 {
+    fell_at = landed_at = now;
+    sideways = landed = 0;
+    if (resume) return;
     for (unsigned row = 0; row < HEIGHT; ++row) well.rows[row] = 0;
-    well.score = well.lines = well.finished = well.remaining = 0;
-    well.sideways = well.repeating = 0;
+    well.score = well.lines = well.remaining = 0;
+    well.active = 1;
     well.next = draw_piece();
     spawn(now);
 }
-
-int tetris_running(void) { return !well.finished; }
 
 static unsigned clear_rows(void)
 {
@@ -99,12 +99,8 @@ static void lock_piece(uint32_t now)
     unsigned cleared = clear_rows();
     if (cleared) {
         static const uint16_t points[] = {0, 100, 300, 500, 800};
-        uint32_t level = well.lines / 10u + 1;
-        if (level > (UINT32_MAX - well.score) / points[cleared])
-            well.score = UINT32_MAX;
-        else
-            well.score += points[cleared] * level;
-        well.lines = cleared > UINT32_MAX - well.lines ? UINT32_MAX : well.lines + cleared;
+        well.score += points[cleared] * (well.lines / 10u + 1);
+        well.lines += cleared;
         feedback(cleared == 4 ? CUE_GROW : CUE_GOOD, now);
     }
     spawn(now);
@@ -129,18 +125,18 @@ static int move_sideways(uint8_t pressed, uint8_t held, uint32_t now)
     uint8_t sides = (held | pressed) & (KEY_LEFT | KEY_RIGHT);
     int dx = (sides == KEY_RIGHT) - (sides == KEY_LEFT);
     if (!dx) {
-        well.sideways = 0;
+        sideways = 0;
         return 0;
     }
-    if (dx != well.sideways || (pressed & sides)) {
-        well.repeating = 0;
+    if (dx != sideways || (pressed & sides)) {
+        repeating = 0;
     } else {
-        unsigned delay = well.repeating ? 85u : 220u;
-        if (now - well.sideways_at < delay) return 0;
-        well.repeating = 1;
+        unsigned delay = repeating ? 85u : 220u;
+        if (now - sideways_at < delay) return 0;
+        repeating = 1;
     }
-    well.sideways_at = now;
-    well.sideways = dx;
+    sideways_at = now;
+    sideways = dx;
     if (!fits(well.x + dx, well.y, well.rotation)) return 0;
     well.x += dx;
     return 1;
@@ -148,10 +144,10 @@ static int move_sideways(uint8_t pressed, uint8_t held, uint32_t now)
 
 GameUpdate tetris_update(uint8_t pressed, uint8_t held, uint32_t now)
 {
-    if (well.finished) {
+    if (!well.active) {
         if (pressed & KEY_LEFT) return GAME_MENU;
         if (!(pressed & KEY_UP)) return GAME_IDLE;
-        tetris_start(now);
+        tetris_start(0, now);
         return GAME_REDRAW;
     }
     int changed = move_sideways(pressed, held, now);
@@ -161,20 +157,20 @@ GameUpdate tetris_update(uint8_t pressed, uint8_t held, uint32_t now)
     int soft = (held | pressed) & KEY_DOWN;
     if (soft) interval = 60u;
     int air = fits(well.x, well.y + 1, well.rotation);
-    if (air && ((pressed & KEY_DOWN) || now - well.fell_at >= interval)) {
+    if (air && ((pressed & KEY_DOWN) || now - fell_at >= interval)) {
         ++well.y;
-        if (soft && well.score < UINT32_MAX) ++well.score;
-        well.fell_at = now;
-        well.landed = 0;
+        if (soft) ++well.score;
+        fell_at = now;
+        landed = 0;
         changed = 1;
         air = fits(well.x, well.y + 1, well.rotation);
     }
     if (air) {
-        well.landed = 0;
-    } else if (!well.landed) {
-        well.landed = 1;
-        well.landed_at = now;
-    } else if (now - well.landed_at >= 350u) {
+        landed = 0;
+    } else if (!landed) {
+        landed = 1;
+        landed_at = now;
+    } else if (now - landed_at >= 350u) {
         lock_piece(now);
         changed = 1;
     }
@@ -191,10 +187,8 @@ static void draw_shape(int x, int y, unsigned piece, unsigned rotation)
 
 void tetris_draw(void)
 {
-    if (well.finished) {
-        art_result("GAME OVER", "SCORE", well.score);
-        gfx_text(25,65,"BEST",1);
-        gfx_number(65,65,save.best[1]);
+    if (!well.active) {
+        art_result("GAME OVER", "SCORE", well.score, save.best[1]);
         return;
     }
     const int x = 8, y = 12;
@@ -215,51 +209,4 @@ void tetris_draw(void)
     gfx_text(69, 101, "UP ROTATE", 1);
     gfx_text(69, 111, "DOWN DROP", 1);
     gfx_center(119, "LEFT+RIGHT MENU", 1);
-}
-
-/* Version 1 stores row masks, score, elapsed fall/lock times and the piece bag. */
-void tetris_store(uint32_t now)
-{
-    uint8_t *s = save.tetris;
-    copy_bytes(s, well.rows, 40);
-    uint32_t values[] = {well.score, well.lines, now-well.fell_at, now-well.landed_at};
-    copy_bytes(s+40, values, sizeof values);
-    s[56] = well.x;
-    s[57] = well.y;
-    s[58] = well.piece;
-    s[59] = well.next;
-    s[60] = well.rotation;
-    s[61] = well.remaining;
-    s[62] = well.landed;
-    copy_bytes(s+63, well.bag, TYPES);
-    save.resumable[APP_TETRIS] = !well.finished;
-    if (well.finished && well.score > save.best[1]) save.best[1] = well.score;
-}
-
-int tetris_restore(uint32_t now)
-{
-    const uint8_t *s = save.tetris;
-    uint32_t values[4];
-    if (s[58] >= TYPES || s[59] >= TYPES || s[60] > 3 || s[61] > TYPES || s[62] > 1) return 0;
-    for (unsigned i = 0; i < s[61]; ++i)
-        if (s[63 + i] >= TYPES) return 0;
-    copy_bytes(well.rows, s, 40);
-    for (unsigned row = 0; row < HEIGHT; ++row)
-        if (well.rows[row] > FULL_ROW) return 0;
-    copy_bytes(values, s+40, sizeof values);
-    well.score = values[0];
-    well.lines = values[1];
-    well.fell_at = now-values[2];
-    well.landed_at = now-values[3];
-    well.x = (int8_t)s[56];
-    well.y = (int8_t)s[57];
-    well.piece = s[58];
-    well.next = s[59];
-    well.rotation = s[60];
-    well.remaining = s[61];
-    well.landed = s[62];
-    copy_bytes(well.bag, s+63, TYPES);
-    well.sideways = well.repeating = well.finished = 0;
-    well.sideways_at = now;
-    return fits(well.x, well.y, well.rotation);   /* also keeps lock_piece() inside the well */
 }
