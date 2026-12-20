@@ -11,15 +11,15 @@ Bare-metal firmware for the custom PY32F002BF15U6 board with a 128×128 SH1107 O
 | Tetris | Left/Right move, Up rotates, Down soft-drops. Hold a direction to repeat movement. Clear rows to score and speed up. |
 | Shadow Catch | Press Right to sample uncovered and covered light levels. After the cue, cover the sensor to score. In low contrast, use Up. |
 | Gallery | The picture stays on and GIFs loop until you press a switch. Up turns the screen off, and any switch then brings the same picture back. Left/Right change the picture. Down returns to the launcher, as do Left and Right when there is only one picture. |
-| Settings | Choose the picture on the title screen. Up/Down browse the gallery, Right sets the picture, Left returns to the launcher. |
+| Settings | Up/Down select an item, Right opens or switches it, Left goes back. Title Picture browses the gallery with Up/Down, and Right puts the picture on the title screen. Sound turns the buzzer on or off everywhere. |
 
-The buzzer and white LED give action feedback, and the red LED signals a loss.
+The buzzer and white LED give action feedback, and the red LED signals a loss. The LEDs stay active when the sound is off.
 
 **Device sleep.** After 15 seconds without input, the screen dims. After 60 seconds, it turns off and the firmware requests Stop mode. Snake and Tetris rounds, the Shadow Catch countdown and an open Gallery picture keep the device awake. Shadow Catch prompts that wait for you do not. The first button press wakes the screen without triggering an action.
 
-**Saves.** After power loss, the title picture, best scores and unfinished rounds return to the last successful save. Select a game with a saved round and press Right to resume or Down to start over.
+**Saves.** After power loss, the settings, best scores and unfinished rounds return to the last successful save. Select a game with a saved round and press Right to resume or Down to start over.
 
-Each save erases a flash slot, so saves are batched. The firmware saves when you start, finish, or leave a round, every two minutes during a round, and when you set the title picture. If a slot fails to write, the next attempt uses another slot and retries after 10 seconds.
+Each save erases a flash slot, so saves are batched. The firmware saves when you start, finish, or leave a round, every two minutes during a round, and when you change a setting. If a slot fails to write, the next attempt uses another slot and retries after 10 seconds.
 
 **Build and flash** with GNU Make, `arm-none-eabi-gcc`, pyOCD, and an ST-Link probe.
 

@@ -1,6 +1,7 @@
 #include "feedback.h"
 #include "board.h"
 #include "buzzer.h"
+#include "save.h"
 
 static uint32_t started;
 static unsigned pulse_ms;
@@ -11,7 +12,7 @@ void feedback(enum Cue cue, uint32_t now)
     static const buzzer_step_t good[] = {NOTE(C6, 65), NOTE(G6, 90)};
     static const buzzer_step_t grow[] = {NOTE(C6, 80), NOTE(E6, 80), NOTE(G6, 140)};
     static const buzzer_step_t loss[] = {NOTE(E4, 100), NOTE(C4, 190)};
-    switch (cue) {
+    if (!save.muted) switch (cue) {
     case CUE_MOVE: buzzer_play_song(move); break;
     case CUE_GOOD: buzzer_play_song(good); break;
     case CUE_GROW: buzzer_play_song(grow); break;

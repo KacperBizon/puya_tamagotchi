@@ -28,6 +28,7 @@ int gallery_tick(uint32_t now);      /* play the animation; returns 1 when the p
 void gallery_draw(unsigned page);
 void gallery_draw_half(void);
 GameUpdate gallery_update(uint8_t pressed, uint32_t now);
+void settings_start(void);
 GameUpdate settings_update(uint8_t pressed, uint32_t now);
 void settings_draw(void);
 #endif

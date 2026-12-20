@@ -22,6 +22,7 @@ typedef struct {
         uint8_t round, buttons;
     } shadow;
     uint8_t cover;            /* gallery picture on the title screen */
+    uint8_t muted;            /* was zero padding, so older saves load with the sound on */
 } Save;
 extern Save save;
 /* Saves written with another layout must never load: bump the low byte when Save changes. */

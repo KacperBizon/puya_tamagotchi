@@ -68,19 +68,20 @@ def verify(board):
     butterfly, heart, troll = (load_frames(f"assets/gallery/{name}")
                                for name in ("butterfly.gif", "heart.gif", "trollface.png"))
     title_area = (32, 24, 96, 88)
-    slept = contrast = None  # Stop mode deadline (None after a WFI sleep) and contrast after the last step
+    # Stop mode deadline (None after a WFI sleep), contrast and songs started, after the last step.
+    slept = contrast = songs = None
 
     def step(delay=0, keys=0, held=None, light=3000, fail=NO_FAULT, wake=0):
         # wake=1 ends Stop mode on a switch edge before the press is debounced;
         # wake=-1 makes the next attempt to start Stop mode fail.
-        nonlocal now, slept, contrast
+        nonlocal now, slept, contrast, songs
         now = (now + delay) & 0xffffffff
         down = keys & 15 if held is None else held
         board.stdin.write(f"{now} {keys} {down} {light} {fail} {wake}\n".encode())
         board.stdin.flush()
-        data = board.stdout.read(WIDTH * HEIGHT // 8 + 8)
-        assert len(data) == 2056, "Missing OLED frame"
-        stop_ms, contrast = struct.unpack("=II", data[2048:])
+        data = board.stdout.read(WIDTH * HEIGHT // 8 + 12)
+        assert len(data) == 2060, "Missing OLED frame"
+        stop_ms, contrast, songs = struct.unpack("=III", data[2048:])
         slept = None if stop_ms == 0xffffffff else stop_ms
         columns = b"".join(data[x:2048:WIDTH] for x in range(WIDTH))
         return Image.frombytes("1", (HEIGHT, WIDTH), columns, "raw", "1;R").transpose(
@@ -163,21 +164,36 @@ def verify(board):
 
     # Settings: leaving the picker keeps the title picture, RIGHT replaces it.
     expect_text(press(DOWN), 53, 92, "SETTINGS")
+    expect_text(press(RIGHT), None, 4, "SETTINGS", 2)
     picker = press(RIGHT)
     expect_text(picker, None, 6, "TITLE PICTURE")
     expect_text(picker, 89, 94, "IN USE")
     play(picker, small(butterfly), cropped, 24)
     assert cropped(press(UP)) == full(small(troll)[0][0])
+    expect_text(press(LEFT), None, 4, "SETTINGS", 2)
     expect_text(press(LEFT), 53, 92, "SETTINGS")
     assert cropped(press(LEFT)) == full(small(butterfly)[0][0])
     press(LEFT)
+    press(RIGHT)
     press(RIGHT)
     press(DOWN)
     picker = press(DOWN)
     assert cropped(picker) == full(small(troll)[0][0])
     expect_text(picker, 34, 94, "3")
+    captures["picker"] = press(RIGHT)
+    expect_text(captures["picker"], 89, 94, "IN USE")
+    # Sound off: no switch makes a sound any more, in settings or elsewhere, until it is on again.
+    expect_text(press(LEFT), 92, 70, "ON")
+    before = songs
+    press(DOWN)
+    assert songs == before + 1
     captures["settings"] = press(RIGHT)
-    expect_text(captures["settings"], 89, 94, "IN USE")
+    expect_text(captures["settings"], 92, 70, "OFF")
+    for key in (UP, LEFT, UP, RIGHT, RIGHT, DOWN, DOWN, RIGHT, DOWN):   # through the gallery and back
+        press(key)
+    assert songs == before + 1, "A muted device made a sound"
+    expect_text(press(RIGHT), 92, 70, "ON")
+    assert songs == before + 2
     press(LEFT)
     captures["title troll"] = press(LEFT)
     assert cropped(captures["title troll"]) == full(small(troll)[0][0])

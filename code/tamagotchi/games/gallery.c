@@ -61,21 +61,54 @@ void gallery_draw_half(void)
         gfx_packed_half(32, 24 + 4 * (int)page, page_data(page));
 }
 
+/* Settings: a list of two items, the first of which opens the picture picker. */
+static uint8_t picking, sound_selected;
+
+void settings_start(void)
+{
+    picking = sound_selected = 0;
+}
+
 GameUpdate settings_update(uint8_t keys, uint32_t now)
 {
-    if (keys & KEY_LEFT) return GAME_MENU;
-    if (keys & KEY_RIGHT) {
-        if (save.cover == image) return GAME_IDLE;
-        save.cover = image;
-        feedback(CUE_GOOD, now);
+    if (!keys) return picking && gallery_tick(now) ? GAME_REDRAW : GAME_IDLE;
+    if (picking) {
+        if (keys & KEY_RIGHT) {
+            if (save.cover == image) return GAME_IDLE;
+            save.cover = image;
+            feedback(CUE_GOOD, now);
+            return GAME_SAVE;
+        }
+        if (!(keys & KEY_LEFT)) return browse(keys & KEY_DOWN, now);
+        picking = 0;
+    } else if (keys & KEY_LEFT) {
+        return GAME_MENU;
+    } else if (!(keys & KEY_RIGHT)) {
+        sound_selected ^= 1;
+    } else if (sound_selected) {
+        save.muted ^= 1;
+        feedback(CUE_GOOD, now);   /* heard only when the sound was switched on */
         return GAME_SAVE;
+    } else {
+        picking = 1;
+        gallery_show(save.cover, now);
     }
-    if (keys) return browse(keys & KEY_DOWN, now);
-    return gallery_tick(now) ? GAME_REDRAW : GAME_IDLE;
+    feedback(CUE_MOVE, now);
+    return GAME_REDRAW;
 }
 
 void settings_draw(void)
 {
+    if (!picking) {
+        gfx_center(4, "SETTINGS", 2);
+        gfx_text(14, 42, "TITLE PICTURE", 1);
+        gfx_text(14, 70, "SOUND", 1);
+        gfx_text(92, 70, save.muted ? "OFF" : "ON", 1);
+        gfx_box(1, sound_selected ? 62 : 34, 126, 23);
+        gfx_center(105, sound_selected ? "RIGHT ON/OFF" : "RIGHT OPEN", 1);
+        gfx_center(117, "LEFT FOR MENU", 1);
+        return;
+    }
     gfx_center(6, "TITLE PICTURE", 1);
     gallery_draw_half();
     gfx_number(4, 94, image + 1);
@@ -83,5 +116,5 @@ void settings_draw(void)
     gfx_number(34, 94, IMAGES);
     if (image == save.cover) gfx_text(89, 94, "IN USE", 1);
     gfx_center(107, "UP/DOWN CHANGE", 1);
-    gfx_center(118, "RIGHT SET  LEFT MENU", 1);
+    gfx_center(118, "RIGHT SET  LEFT BACK", 1);
 }

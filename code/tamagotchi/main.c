@@ -43,7 +43,8 @@ static void launch(int resume, uint32_t now)
     if (selected == APP_SNAKE) snake_start(resume, now);
     else if (selected == APP_TETRIS) tetris_start(resume, now);
     else if (selected == APP_SHADOW) shadow_start(resume);
-    else gallery_show(selected == APP_SETTINGS ? save.cover : 0, now);
+    else if (selected == APP_GALLERY) gallery_show(0, now);
+    else settings_start();
 }
 
 static GameUpdate update(uint8_t keys, uint8_t held, uint32_t now)

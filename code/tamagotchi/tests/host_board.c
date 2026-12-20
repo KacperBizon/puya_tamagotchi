@@ -3,7 +3,8 @@
  *   fault: 0-15 fails data writes to that page, 16 none, 17 fails every I2C transfer.
  *   wake: 1 ends Stop mode on a switch edge that is not debounced yet; -1 fails the next attempt to start it.
  * Each frame on stdout: the panel (dark while it is off), then the Stop mode deadline
- * in ms (UINT32_MAX after a WFI sleep) and the panel contrast, as native uint32. */
+ * in ms (UINT32_MAX after a WFI sleep), the panel contrast and the number of songs
+ * started so far, as native uint32. */
 #undef NDEBUG   /* the bus checks must run in every build */
 #include <assert.h>
 #include <stdio.h>
@@ -30,6 +31,7 @@ static uint8_t display[OLED_PAGES][OLED_WIDTH];
 static uint8_t packet[1 + OLED_WIDTH];
 static unsigned used, page, contrast;
 static int display_on;
+static uint32_t songs;
 
 static void read_step(void)
 {
@@ -63,7 +65,7 @@ int board_light(uint16_t *value)
 }
 
 void board_leds(int red, int white) { (void)red; (void)white; }
-void buzzer_play(const buzzer_step_t *song, unsigned steps) { (void)song; (void)steps; }
+void buzzer_play(const buzzer_step_t *song, unsigned steps) { (void)song; (void)steps; ++songs; }
 void buzzer_stop(void) {}
 
 int i2c_start_write(uint8_t address)
@@ -114,7 +116,7 @@ int i2c_stop(void)
 static void frame(uint32_t stop_ms)
 {
     static const uint8_t dark[sizeof display];
-    const uint32_t state[2] = {stop_ms, contrast};
+    const uint32_t state[3] = {stop_ms, contrast, songs};
     if (fwrite(display_on ? (const void *)display : dark, sizeof display, 1, stdout) != 1 ||
         fwrite(state, sizeof state, 1, stdout) != 1 || fflush(stdout))
         exit(1);
