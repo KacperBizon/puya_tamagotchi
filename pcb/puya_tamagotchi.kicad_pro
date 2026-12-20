@@ -78,8 +78,8 @@
       ],
       "drc_exclusions": [
         [
-          "footprint_type_mismatch|104750000|69700000|abac314f-a02c-45ed-9445-a0b13ddc7d76|00000000-0000-0000-0000-000000000000",
-          "Intentional: SMD with thermal vias"
+          "footprint_type_mismatch|100010000|69325000|4e3a591d-e67b-4c90-9065-fbd7393c1e59|00000000-0000-0000-0000-000000000000",
+          "TP4056 with therma vias"
         ],
         [
           "missing_courtyard|86190000|34000000|95825ca9-ff86-4a38-a871-3f9032e8c6b2|00000000-0000-0000-0000-000000000000",
